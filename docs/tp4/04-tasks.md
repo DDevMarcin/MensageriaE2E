@@ -1,6 +1,6 @@
 # 04 — Tasks do TP4
 
-> Execute **em ordem, uma por vez**. Ao final de cada uma: `./mvnw -q test` verde (incluindo a regressão do TP3) → atualizar `tutoriais2/EXPLICACAO_SISTEMA.txt` e `tutoriais2/ROTEIRO_APRESENTACAO.txt` → marcar `[x]` → sugerir commit.
+> Execute **em ordem, uma por vez**. Ao final de cada uma: `./mvnw -q test` verde (incluindo a regressão do TP3) → criar `tutoriais2/taskXX.txt` (com explicação simples sem termos técnicos + detalhes das classes) e `tutoriais2/diagramas/taskXX.md` (diagrama de sequência da task) + atualizar em sequência `tutoriais2/EXPLICACAO_SISTEMA.txt` e `tutoriais2/ROTEIRO_APRESENTACAO.txt` (exclusivos do TP4) → marcar `[x]` → sugerir commit.
 > Tasks marcadas **[AÇÃO DO ALUNO]** dependem de coisas que o agente não pode fazer (domínio, Let's Encrypt, Google Cloud): o agente prepara scripts/checklist, **para e entrega o passo-a-passo**.
 > Sugestão de divisão para apresentar: T02–T03 (TLS), T04–T06 (OIDC), T07–T08 (integração e demo).
 
@@ -9,12 +9,12 @@
   - `.gitignore` (`target/`, `certs/*.p12`, `certs/*.pem`, `config/*.properties`) e `config/*.example`.
   - *Aceite:* `./mvnw test` com **≥ 43 testes verdes**; `demo-all` do TP3 continua rodando; nenhum arquivo de lógica alterado além de mover/ajustar imports.
 
-- [ ] **T01 — Configuração e logs seguros**
+- [x] **T01 — Configuração e logs seguros**
   - Carregador de configuração (`properties` + override por variável de ambiente) conforme `docs/tp4/02` §4, com validação (chaves obrigatórias, tipos, faixas). Senhas/segredos só por env.
   - Novos métodos tipados de `SecureLog` (`tlsEstablished`, `authSuccess`, `authFailure`, `policyDenied`); sem API que aceite token/segredo.
   - *Aceite:* testes de configuração (faltando chave obrigatória → erro claro sem imprimir segredos); teste garantindo que `SecureLog` não expõe `String` livre de token.
 
-- [ ] **T02 — TLS 1.3 (com certificado de teste)**
+- [x] **T02 — TLS 1.3 (com certificado de teste)**
   - Pacote `securechat.tls`: `TlsPolicy` (TLSv1.3, suites), `TlsContexts` (servidor com keystore; cliente com truststore padrão ou `tls.truststore` só dev), `TransportFactory` + `TlsTransport` (+ `PlainTransport` só `dev.mode`, só loopback, com aviso). Integrar em `Server` (aceitar) e `Client` (conectar). **`endpointIdentificationAlgorithm = "HTTPS"` obrigatório.**
   - `scripts/gen-dev-tls-cert` (keytool, `SAN=dns:localhost`) + truststore de teste. `TlsInspector`.
   - *Aceite:* testes 1–4 de `docs/tp4/03` §3 (TLS 1.3 ok; TLS 1.2 falha; hostname errado falha; cert não confiável falha); regressão TP3 verde.
@@ -54,5 +54,5 @@
   - *Aceite:* só se não quebrar nada do TP3/TP4 e for documentado.
 
 - [ ] **T11 — Fechamento da documentação e roteiro**
-  - Revisão completa de `tutoriais2/EXPLICACAO_SISTEMA.txt` (seções do TP4) e `tutoriais2/ROTEIRO_APRESENTACAO.txt` (versão de **10 minutos, linguagem simples**), conforme `docs/tp4/05`. Conferir se nomes de classes/métodos batem com o código real e se o MAPA DO CÓDIGO reflete a estrutura final.
+  - Revisão completa de `tutoriais2/EXPLICACAO_SISTEMA.txt` (exclusivo do TP4), `tutoriais2/ROTEIRO_APRESENTACAO.txt` (versão de **10 minutos, linguagem simples**) e dos arquivos `tutoriais2/taskXX.txt`, conforme `docs/tp4/05`. Conferir se nomes de classes/métodos batem com o código real e se o MAPA DO CÓDIGO reflete a estrutura final.
   - *Aceite:* roteiro cabe em 10 min (≈ 1.200 palavras de fala + demo), perguntas prováveis respondidas, decisões D1–D9 explicadas.

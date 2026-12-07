@@ -17,10 +17,20 @@ Meta de tempo: ~7 minutos de fala + ~3 minutos de demonstração ao vivo.
 - E o mais importante: o E2E do TP3 continua 100% intacto por dentro.
 
 --------------------------------------------------------------------------------
-2. TLS 1.3 E LET'S ENCRYPT (~1,5 min)  [a detalhar nas tasks T02–T03]
+2. TLS 1.3 E LET'S ENCRYPT (~1,5 min)  [T02 pronto; cert real na T03]
 --------------------------------------------------------------------------------
-- [T02/T03] Explicar versão exclusiva TLS 1.3, cipher AES-GCM, certificado Let's Encrypt
-  e por que ativamos endpointIdentificationAlgorithm = "HTTPS" no SSLSocket.
+- Por que TLS se já existe E2E? O E2E esconde o texto da conversa, mas sem TLS um
+  observador na rede ainda vê quem está falando com quem, tamanhos e chaves públicas.
+- Como implementamos (mostrar `TlsContexts.java` — ~105 linhas):
+  * Só aceitamos `TLSv1.3` com suites AEAD (`TLS_AES_128_GCM_SHA256` / `256`).
+    Conexões em TLS 1.2 são recusadas automaticamente.
+  * Armadilha clássica do Java que evitamos: no `SSLSocket`, o Java valida se o
+    certificado é de uma AC confiável, mas NÃO confere o nome do site por padrão!
+    Ativamos explicitamente `params.setEndpointIdentificationAlgorithm("HTTPS")`,
+    assim um certificado válido de outro domínio é barrado.
+  * Em produção/demo o cliente usa o truststore padrão do JDK (`cacerts`); modo
+    TCP puro (`dev.mode`) só funciona em loopback e com aviso no console.
+- [T03] Acrescentar detalhes da emissão do certificado Let's Encrypt e saída do `check-tls`.
 
 --------------------------------------------------------------------------------
 3. LOGIN COM GOOGLE: PKCE, ID TOKEN E NONCE (~2 min)  [a detalhar na task T06]
@@ -39,13 +49,18 @@ Meta de tempo: ~7 minutos de fala + ~3 minutos de demonstração ao vivo.
 --------------------------------------------------------------------------------
 - [T07] Máquina de estados (nada de HELLO antes do AUTH_OK), client_id atribuído pelo
   servidor e comprovação em Session.java de que nenhuma chave E2E existe no servidor.
+- Destaque de higiene de segredos (T01): `AuthConfig` só aceita senhas/segredos por
+  variável de ambiente (rejeita se colocados em `.properties`) e os novos métodos de
+  `SecureLog` (`tlsEstablished`, `authSuccess`, `authFailure`, `policyDenied`) usam
+  tipos fechados (enums e fingerprints SHA-256), impossibilitando logar ID Token.
 
 --------------------------------------------------------------------------------
 6. DEMONSTRAÇÃO AO VIVO (~3 min)  [a detalhar na task T08]
 --------------------------------------------------------------------------------
-- Baseline já funcionando na T00:
-  * Regressão completa do TP3 via Maven/JUnit 5 (`./mvnw test` ou `scripts/test.bat`):
-    43 testes verdes.
+- Baseline já funcionando (T00–T02):
+  * Suíte JUnit 5 (`./mvnw test` ou `scripts/test.bat`): 59 testes verdes (43 de
+    regressão TP3 + 11 de config/logs + 5 de TLS 1.3: negociação, recusa de TLS 1.2,
+    hostname errado, cert não confiável e `TlsInspector`).
   * Demos do TP3 via `target/securechat-all.jar` (`scripts/demo-all.bat`): E2E,
     bitflip, replay e badframe.
 - [T08] Acrescentar roteiro cronometrado das demos TP4 (login Google, conversa E2E,
@@ -61,3 +76,7 @@ CHANGELOG DO ROTEIRO
 --------------------------------------------------------------------------------
 - [TP4-T00] Criada versão inicial do roteiro em `tutoriais2/ROTEIRO_APRESENTACAO.txt`
   com a estrutura de 10 minutos e comandos da baseline Maven/JUnit 5 (43 testes + demos).
+- [TP4-T01] Adicionado ponto de fala sobre higiene de segredos (`AuthConfig` + métodos
+  tipados do TP4 em `SecureLog`) e atualizada contagem da suíte para 54 testes verdes.
+- [TP4-T02] Detalhada seção 2 (TLS 1.3, `TlsContexts` e `endpointIdentificationAlgorithm="HTTPS"`)
+  e atualizada suíte para 59 testes verdes.

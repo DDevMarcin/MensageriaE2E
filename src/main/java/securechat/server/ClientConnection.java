@@ -9,7 +9,9 @@ import securechat.common.FramingException;
 import securechat.common.Messages;
 import securechat.common.ProtocolException;
 import securechat.common.SecureLog;
+import securechat.tls.TransportFactory;
 
+import javax.net.ssl.SSLException;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -38,6 +40,7 @@ public final class ClientConnection implements Runnable {
 
     private final Socket socket;
     private final CertUtil.ServerIdentity serverIdentity;
+    private final TransportFactory transport;
     private final SessionRegistry registry;
     private final Semaphore clientSlots;
     private final int handshakeTimeoutMs;
@@ -45,14 +48,25 @@ public final class ClientConnection implements Runnable {
     public ClientConnection(
             Socket socket,
             CertUtil.ServerIdentity serverIdentity,
+            TransportFactory transport,
             SessionRegistry registry,
             Semaphore clientSlots,
             int handshakeTimeoutMs) {
         this.socket = Objects.requireNonNull(socket, "socket não pode ser nulo");
         this.serverIdentity = Objects.requireNonNull(serverIdentity, "serverIdentity não pode ser nula");
+        this.transport = Objects.requireNonNull(transport, "transport não pode ser nulo");
         this.registry = Objects.requireNonNull(registry, "registry não pode ser nulo");
         this.clientSlots = Objects.requireNonNull(clientSlots, "clientSlots não pode ser nulo");
         this.handshakeTimeoutMs = handshakeTimeoutMs;
+    }
+
+    public ClientConnection(
+            Socket socket,
+            CertUtil.ServerIdentity serverIdentity,
+            SessionRegistry registry,
+            Semaphore clientSlots,
+            int handshakeTimeoutMs) {
+        this(socket, serverIdentity, TransportFactory.plainDev(), registry, clientSlots, handshakeTimeoutMs);
     }
 
     @Override
@@ -61,8 +75,12 @@ public final class ClientConnection implements Runnable {
         boolean slotAcquired = false;
         boolean registered = false;
 
-        try (DataInputStream in = new DataInputStream(socket.getInputStream());
-             DataOutputStream out = new DataOutputStream(socket.getOutputStream())) {
+        try {
+            // 0. Conclui handshake TLS 1.3 antes de qualquer tráfego do protocolo (no-op em dev.mode)
+            transport.completeServerHandshake(socket, handshakeTimeoutMs);
+
+            try (DataInputStream in = new DataInputStream(socket.getInputStream());
+                 DataOutputStream out = new DataOutputStream(socket.getOutputStream())) {
 
             // 1. Executa handshake (HELLO -> HELLO_REPLY) e deriva Key_S2C
             ServerHandshake.Result hs = ServerHandshake.perform(
@@ -115,6 +133,9 @@ public final class ClientConnection implements Runnable {
             // 6. Loop principal de leitura e roteamento cego de frames E2E
             readLoop(session, in);
 
+            }
+        } catch (SSLException e) {
+            SecureLog.warn("Handshake TLS recusado pelo servidor: " + e.getMessage());
         } catch (FramingException e) {
             if (!e.isCleanEof()) {
                 ClientId id = session == null ? null : session.clientId();

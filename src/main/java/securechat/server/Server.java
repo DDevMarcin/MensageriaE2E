@@ -1,9 +1,13 @@
 package securechat.server;
 
+import securechat.auth.config.AuthConfig;
+import securechat.auth.config.ServerConfig;
 import securechat.common.CertUtil;
 import securechat.common.Constants;
 import securechat.common.ProtocolException;
 import securechat.common.SecureLog;
+import securechat.tls.TlsContexts;
+import securechat.tls.TransportFactory;
 
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -31,25 +35,39 @@ public final class Server implements AutoCloseable {
 
     /**
      * Ponto de entrada de linha de comando (`scripts/run-server`).
-     * Uso: {@code java securechat.server.Server [porta] [caminho_p12]}
+     * Uso TP4: {@code java securechat.server.Server --config config/server.properties}
+     * Uso TP3 (dev): {@code java securechat.server.Server [porta] [caminho_p12]}
      */
-
     public static void main(String[] args) {
         try {
-            int port = Constants.DEFAULT_PORT;
-            if (args.length >= 1) {
-                port = Integer.parseInt(args[0]);
-            }
-            Path keystorePath = args.length >= 2
-                    ? Path.of(args[1])
-                    : Path.of(Constants.DEFAULT_KEYSTORE_PATH);
+            int port;
+            CertUtil.ServerIdentity identity;
+            TransportFactory transport;
 
-            CertUtil.ServerIdentity identity = CertUtil.loadServerIdentity(
-                    keystorePath, CertUtil.resolveKeystorePassword());
-            try (Server server = new Server(port, identity)) {
+            if (args.length >= 2 && "--config".equals(args[0])) {
+                ServerConfig cfg = AuthConfig.loadServerConfig(Path.of(args[1]));
+                try {
+                    port = cfg.port();
+                    identity = CertUtil.loadServerIdentity(cfg.tp3SigningKeystore(), cfg.tp3KeystorePass());
+                    transport = cfg.devMode()
+                            ? TransportFactory.plainDev()
+                            : TransportFactory.tls(TlsContexts.createServerContext(
+                                    cfg.tlsKeystore(), cfg.tlsKeystorePass()));
+                } finally {
+                    cfg.wipeSecrets();
+                }
+            } else {
+                port = args.length >= 1 ? Integer.parseInt(args[0]) : Constants.DEFAULT_PORT;
+                Path keystorePath = args.length >= 2
+                        ? Path.of(args[1])
+                        : Path.of(Constants.DEFAULT_KEYSTORE_PATH);
+                identity = CertUtil.loadServerIdentity(keystorePath, CertUtil.resolveKeystorePassword());
+                transport = TransportFactory.plainDev();
+            }
+
+            try (Server server = new Server(port, identity, transport)) {
                 server.start();
                 Runtime.getRuntime().addShutdownHook(new Thread(server::close));
-                // Mantém a thread principal viva enquanto o servidor estiver rodando
                 if (server.acceptThread != null) {
                     server.acceptThread.join();
                 }
@@ -61,6 +79,7 @@ public final class Server implements AutoCloseable {
     }
 
     private final CertUtil.ServerIdentity serverIdentity;
+    private final TransportFactory transport;
     private final SessionRegistry registry = new SessionRegistry();
     private final Semaphore clientSlots;
     private final int handshakeTimeoutMs;
@@ -72,19 +91,35 @@ public final class Server implements AutoCloseable {
     public Server(
             int port,
             CertUtil.ServerIdentity serverIdentity,
+            TransportFactory transport,
             int maxClients,
             int handshakeTimeoutMs) throws IOException {
         this.serverIdentity = Objects.requireNonNull(serverIdentity, "serverIdentity não pode ser nula");
+        this.transport = Objects.requireNonNull(transport, "transport não pode ser nulo");
         if (maxClients <= 0) {
             throw new IllegalArgumentException("maxClients deve ser > 0");
         }
         this.clientSlots = new Semaphore(maxClients);
         this.handshakeTimeoutMs = handshakeTimeoutMs;
-        this.serverSocket = new ServerSocket(port);
+        this.serverSocket = this.transport.createServerSocket(port);
+    }
+
+    public Server(int port, CertUtil.ServerIdentity serverIdentity, TransportFactory transport)
+            throws IOException {
+        this(port, serverIdentity, transport, Constants.MAX_CLIENTS, Constants.HANDSHAKE_TIMEOUT_MS);
+    }
+
+    public Server(
+            int port,
+            CertUtil.ServerIdentity serverIdentity,
+            int maxClients,
+            int handshakeTimeoutMs) throws IOException {
+        this(port, serverIdentity, TransportFactory.plainDev(), maxClients, handshakeTimeoutMs);
     }
 
     public Server(int port, CertUtil.ServerIdentity serverIdentity) throws IOException {
-        this(port, serverIdentity, Constants.MAX_CLIENTS, Constants.HANDSHAKE_TIMEOUT_MS);
+        this(port, serverIdentity, TransportFactory.plainDev(),
+                Constants.MAX_CLIENTS, Constants.HANDSHAKE_TIMEOUT_MS);
     }
 
     /**
@@ -95,7 +130,8 @@ public final class Server implements AutoCloseable {
             return;
         }
         acceptThread = Thread.ofVirtual().name("server-accept").start(this::acceptLoop);
-        SecureLog.info("Servidor iniciado na porta " + getPort());
+        SecureLog.info("Servidor iniciado na porta " + getPort()
+                + (transport.isTls() ? " (TLS 1.3)" : " (DEV MODE - TCP puro)"));
     }
 
     /**
@@ -120,6 +156,7 @@ public final class Server implements AutoCloseable {
                 virtualExecutor.submit(new ClientConnection(
                         clientSocket,
                         serverIdentity,
+                        transport,
                         registry,
                         clientSlots,
                         handshakeTimeoutMs));

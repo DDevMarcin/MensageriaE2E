@@ -1,0 +1,106 @@
+================================================================================
+TASK 02 — TLS 1.3 com Certificado de Teste (TP4)
+================================================================================
+Objetivo da task: colocar um túnel TLS 1.3 obrigatório entre cliente e servidor
+(sem alterar nada do E2E do TP3), garantindo verificação de hostname ("HTTPS"),
+recusa de TLS 1.2 e de certificados não confiáveis, além de modo dev em loopback
+para regressão do TP3 e ferramentas de teste (`gen-dev-tls-cert` e `TlsInspector`).
+Diagrama de sequência: `tutoriais2/diagramas/task02.md`.
+
+--------------------------------------------------------------------------------
+0. EXPLICAÇÃO SIMPLES DE CADA CLASSE (SEM TERMOS TÉCNICOS)
+--------------------------------------------------------------------------------
+Pacote `securechat.tls` (cuida do "túnel blindado" entre cliente e servidor):
+- `TlsContexts`: é o "manual de regras de segurança do túnel". Ele carrega o
+  certificado do servidor, diz para o cliente conferir se o certificado é confiável
+  e obriga os dois lados a só aceitarem o padrão mais moderno (TLS 1.3) e conferir
+  se o endereço do servidor bate exatamente com o nome escrito no certificado.
+- `TransportFactory`: é o "porteiro das conexões". Por padrão, ele só abre portas
+  e conexões dentro do túnel TLS 1.3 e já registra no caderno (`SecureLog`) qual
+  versão e cifra foram fechadas. Só se o modo de desenvolvimento for ligado de
+  propósito ele abre conexão comum — e mesmo assim bloqueia qualquer endereço
+  que não seja a própria máquina (loopback).
+
+Pacote `securechat.tools`:
+- `TlsInspector`: é uma "lupa de conferência". Você aponta para o servidor e ela
+  mostra na tela a versão do túnel (TLS 1.3), o algoritmo de criptografia fechado
+  e os dados do certificado (para quem foi emitido, quem assinou e validade).
+
+Classes existentes integradas (sem mexer no E2E):
+- `Server` e `ClientConnection`: passaram a receber o `TransportFactory` para
+  aceitar conexões TLS 1.3 e concluir o aperto de mão seguro antes de qualquer
+  mensagem do TP3. Também aceitam `--config config/server.properties`.
+- `Client`: passou a abrir a conexão pelo `TransportFactory` (TLS 1.3 com nome
+  DNS) e também aceita `--config config/client.properties`.
+
+--------------------------------------------------------------------------------
+1. ONDE A TASK 02 ENTRA NA SEQUÊNCIA DO SISTEMA TP4
+--------------------------------------------------------------------------------
+  [Boot]
+    Server/Client --(--config)--> AuthConfig --> TlsContexts --> TransportFactory.tls(...)
+
+  [Conexão do Cliente ao Servidor — ANTES de qualquer frame do TP3]
+    Client --> TransportFactory.connect(host, port)
+      --> SSLSocket(host, port) com SNI + endpointIdentificationAlgorithm="HTTPS"
+      --> Handshake TLS 1.3 (AES-GCM)
+      --> Cliente valida cadeia no truststore + valida hostname no SAN do certificado
+      --> SecureLog.tlsEstablished(SSLSession)
+    Server --> accept() --> ClientConnection --> TransportFactory.completeServerHandshake()
+      --> Confirma TLSv1.3 --> SecureLog.tlsEstablished(SSLSession)
+    Só depois disso segue o fluxo do protocolo interno (AUTH_* nas tasks T04–T07 e TP3).
+
+--------------------------------------------------------------------------------
+2. CADA CLASSE CRIADA / ALTERADA NA TASK 02 (3 CLASSES NOVAS)
+--------------------------------------------------------------------------------
+
+1. `src/main/java/securechat/tls/TlsContexts.java` (~105 linhas)
+   - Define `PROTOCOL = "TLSv1.3"` e `CIPHER_SUITES` (`TLS_AES_128_GCM_SHA256`,
+     `TLS_AES_256_GCM_SHA384`).
+   - `createServerContext(Path, char[])`: carrega keystore PKCS#12 e zera a cópia da senha.
+   - `createClientContext()` / `createClientContext(Path, char[])`: usa truststore padrão
+     do JDK (`cacerts`) quando `null`, ou truststore de dev/teste quando informado.
+   - `applyServerParameters(SSLServerSocket)`: fixa TLS 1.3, AES-GCM, sem mTLS.
+   - `applyClientParameters(SSLSocket)`: fixa TLS 1.3, AES-GCM e
+     **`setEndpointIdentificationAlgorithm("HTTPS")`** (obrigatório contra MITM).
+
+2. `src/main/java/securechat/tls/TransportFactory.java` (~110 linhas)
+   - `TransportFactory.tls(SSLContext)` (padrão) e `TransportFactory.plainDev()` (só dev).
+   - `createServerSocket(port)`: cria `SSLServerSocket` TLS 1.3 (ou loopback `127.0.0.1` em dev).
+   - `completeServerHandshake(socket, timeoutMs)`: executa `startHandshake()`, exige `TLSv1.3`
+     e chama `SecureLog.tlsEstablished(session)`.
+   - `connect(host, port, timeoutMs)`: cria `SSLSocket(host, port)` (habilita SNI + checagem
+     de nome), aplica parâmetros HTTPS, exige `TLSv1.3`, loga e fecha socket em caso de erro.
+   - Em modo dev, rejeita qualquer host fora de loopback e imprime aviso `[DEV MODE]`.
+
+3. `src/main/java/securechat/tools/TlsInspector.java` (~70 linhas)
+   - Conecta usando `TlsContexts` + `TransportFactory.tls(...)` e imprime protocolo,
+     cipher e cadeia X.509 via `SecureLog`.
+
+4. Integrações + Scripts:
+   - `Server.java`, `ClientConnection.java`, `Client.java`: novos construtores com
+     `TransportFactory` e suporte a `--config <arquivo>` (construtores antigos do TP3
+     delegam para `plainDev()` para manter 100% de regressão).
+   - `scripts/gen-dev-tls-cert.bat` e `scripts/gen-dev-tls-cert.sh`: gera `certs/dev-tls.p12`
+     (`SAN=dns:localhost`) e `certs/dev-truststore.p12` via `keytool`.
+
+--------------------------------------------------------------------------------
+3. TESTES CRIADOS NA TASK 02 (5 NOVOS TESTES -> 59 TOTAL VERDES)
+--------------------------------------------------------------------------------
+- `src/test/java/securechat/tls/TlsTransportTest.java` (5 testes, autossuficientes):
+  1. `testTls13NegotiatedAndE2eWorksInsideTunnel`: negocia `TLSv1.3` + AES-GCM e envia
+     mensagem E2E completa de A para B dentro do túnel TLS 1.3.
+  2. `testTls12ClientRejectedByTls13Server`: cliente limitado a `TLSv1.2` falha no handshake.
+  3. `testWrongHostnameRejectedByClient`: cert confiável com SAN diferente (`outro.exemplo.local`)
+     e conexão por IP (`127.0.0.1`) são ambos rejeitados pelo cliente.
+  4. `testUntrustedCertificateRejectedByClient`: cert ausente no truststore (custom e `cacerts`
+     padrão do JDK) é rejeitado com `SSLHandshakeException`.
+  5. `testTlsInspectorAndPlainDevLoopbackRestriction`: valida `TlsInspector` e garante que
+     `plainDev()` bloqueia hosts remotos.
+
+--------------------------------------------------------------------------------
+4. COMO MOSTRAR AO PROFESSOR
+--------------------------------------------------------------------------------
+- Rodar os testes obrigatórios de TLS: `.\mvnw.cmd -Dtest=TlsTransportTest test`
+- Gerar cert de teste local: `scripts\gen-dev-tls-cert.bat`
+- Mostrar `TlsContexts.java` (linha `setEndpointIdentificationAlgorithm("HTTPS")`) e
+  explicar que sem ela o `SSLSocket` do Java não valida o hostname do certificado.

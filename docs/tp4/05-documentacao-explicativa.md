@@ -1,9 +1,12 @@
 # 05 — Documentação Explicativa (TP4)
 
-O aluno apresenta o sistema em **~10 minutos** e precisa explicá-lo, não só mostrá-lo. O agente mantém **dois** arquivos em `tutoriais2/` (preservando `tutoriais1/` para o TP3), atualizados **ao final de cada task** (antes de marcá-la como concluída).
+O aluno apresenta o sistema em **~10 minutos** e precisa explicá-lo, não só mostrá-lo. **Tudo em `tutoriais2/` é exclusivo do TP4** (nunca repetir o conteúdo extenso do TP3, que já está em `tutoriais1/`). Ao final de **cada task** (antes de marcá-la como concluída), o agente:
+1. Cria **`tutoriais2/taskXX.txt`** (um arquivo individual por task: `task00.txt`, `task01.txt`, ...) contendo também um tópico de **explicação simples, sem termos extremamente técnicos**, de cada classe da task.
+2. Cria **`tutoriais2/diagramas/taskXX.md`** com o **diagrama de sequência (Mermaid)** da funcionalidade daquela task.
+3. Atualiza em sequência **`tutoriais2/EXPLICACAO_SISTEMA.txt`** e **`tutoriais2/ROTEIRO_APRESENTACAO.txt`**.
 
-## 1. `tutoriais2/EXPLICACAO_SISTEMA.txt` (estudo completo, herdado do TP3)
-**Atualizar, não recriar.** Adicionar/ajustar estas seções (mantendo as do TP3, corrigindo o que o TP4 alterou):
+## 1. `tutoriais2/EXPLICACAO_SISTEMA.txt` (estudo enxuto, exclusivo do TP4)
+**Focado apenas no TP4** (não duplicar o texto do TP3 de `tutoriais1/`). Manter enxuto com estas seções:
 ```
 A. VISÃO GERAL TP3 + TP4        — o que cada camada protege (TLS = transporte; OIDC = quem é o usuário; E2E = conteúdo)
 B. GLOSSÁRIO (acrescentar)      — TLS 1.3, certificado X.509, cadeia/AC, Let's Encrypt, SNI, hostname verification,
@@ -55,3 +58,14 @@ Regras: português simples, "porquê" antes do "como", citar **classe e método 
 12. Por que o servidor define o `client_id`? → impede que um usuário autenticado assuma o `client_id` de outro.
 13. Por que rejeitar `alg: none`/HS256? → ataques de confusão de algoritmo.
 14. O que o Google sabe da nossa conversa? → nada do conteúdo; só que o usuário fez login no app.
+
+## 4. `tutoriais2/taskXX.txt` e `tutoriais2/diagramas/taskXX.md` (obrigatórios ao concluir cada task)
+Ao finalizar cada task (`T00` → `task00.txt` + `diagramas/task00.md`, `T01` → `task01.txt` + `diagramas/task01.md`...), criar dois arquivos curtos e dedicados **exclusivamente àquela task do TP4**:
+- **`tutoriais2/taskXX.txt`**:
+  1. **Objetivo** da task.
+  2. **Explicação simples de cada classe (sem termos técnicos)** — 1–3 frases em linguagem do dia a dia explicando o papel de cada classe criada/alterada.
+  3. **Onde entra na sequência do sistema TP4** (com link para `diagramas/taskXX.md`).
+  4. **Detalhamento técnico resumido** (pacote, arquivo, linhas, métodos principais).
+  5. **Testes criados** e **como mostrar/demonstrar ao professor**.
+- **`tutoriais2/diagramas/taskXX.md`**:
+  - Diagrama de sequência em Mermaid (`sequenceDiagram`) mostrando passo a passo como a funcionalidade daquela task executa entre as classes/atores envolvidos.

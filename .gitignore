@@ -6,6 +6,7 @@ target/
 certs/server.p12
 certs/*.p12
 certs/*.pem
+certs/dev-*.crt
 
 # Configurações reais com client_id / hosts locais — só *.example vão para o Git
 config/*.properties

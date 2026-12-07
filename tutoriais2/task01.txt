@@ -1,0 +1,111 @@
+================================================================================
+TASK 01 — Configuração Segura e Logs Tipados (TP4)
+================================================================================
+Objetivo da task: criar o carregador validado de configuração do servidor/cliente
+(com segredos exclusivamente por variável de ambiente) e estender o `SecureLog`
+com métodos tipados para eventos do TP4 sem jamais aceitar `String` livre de token.
+Diagrama de sequência: `tutoriais2/diagramas/task01.md`.
+
+--------------------------------------------------------------------------------
+0. EXPLICAÇÃO SIMPLES DE CADA CLASSE (SEM TERMOS TÉCNICOS)
+--------------------------------------------------------------------------------
+Pacote `securechat.auth.config` (cuida das configurações ao ligar o programa):
+- `AuthConfig`: lê o arquivo de configuração, dá prioridade para as variáveis do
+  sistema operacional, barra na hora se alguém tentar escrever uma senha no arquivo
+  e devolve a ficha pronta e conferida para o servidor ou cliente.
+- `ServerConfig`: é a ficha pronta com todas as opções do servidor (porta, tempo
+  limite, quem pode entrar etc.). Esconde senhas quando alguém tenta imprimir.
+- `ClientConfig`: é a mesma ficha pronta, mas para o cliente (endereço do servidor,
+  porta, tempo limite do login etc.). Também esconde o segredo do Google.
+
+Pacote `securechat.common.log` + `SecureLog` (cuida do diário de registros):
+- `SecureLog`: é o "caderno de registros" do sistema. Anota o que aconteceu (conexão
+  segura subiu, quem entrou, quem foi barrado), mas proíbe escrever senhas ou tokens.
+- `AuthFailureReason`: lista fechada de motivos prontos para quando um login dá
+  errado (ex.: "token vencido", "assinatura falsa") — evita escrever texto livre.
+- `PolicyDenyReason`: lista fechada de motivos para quando o usuário até fez login,
+  mas o servidor barrou (ex.: "domínio não permitido", "muitas conexões").
+- `UserAudit`: um "cartãozinho seguro" do usuário para o log. Transforma o código
+  interno do Google num apelido embaralhado curto (irreversível) e guarda só o
+  domínio do e-mail (ex.: `ufmg.br`), ocultando o e-mail completo por padrão.
+
+--------------------------------------------------------------------------------
+1. ONDE A TASK 01 ENTRA NA SEQUÊNCIA DO SISTEMA TP4
+--------------------------------------------------------------------------------
+  [Passo 1 — Boot do Servidor e do Cliente]
+    config/server.properties + env (TLS_KEYSTORE_PASS, SERVER_KEYSTORE_PASS)
+        --> AuthConfig.loadServerConfig() --> ServerConfig
+
+    config/client.properties + env (GOOGLE_CLIENT_SECRET)
+        --> AuthConfig.loadClientConfig() --> ClientConfig
+
+  [Passo 2 — Durante toda a execução do TP4 (TLS + OIDC + Política)]
+    Handshake TLS concluído  --> SecureLog.tlsEstablished(SSLSession)
+    ID Token validado + OK   --> SecureLog.authSuccess(clientId, UserAudit)
+    ID Token inválido/erro   --> SecureLog.authFailure(AuthFailureReason [, bytes])
+    Política negou acesso    --> SecureLog.policyDenied(UserAudit, PolicyDenyReason)
+
+--------------------------------------------------------------------------------
+2. CADA CLASSE CRIADA / ALTERADA NA TASK 01 (6 CLASSES NOVAS + SecureLog)
+--------------------------------------------------------------------------------
+
+A) Pacote `securechat.auth.config` (`src/main/java/securechat/auth/config/`):
+
+1. `AuthConfig.java` (~170 linhas) — Carga, override por env e validações
+   - `loadServerConfig(Path [, Map env])` / `parseServerConfig(Properties, env)`:
+     Lê `.properties` UTF-8, bloqueia chaves secretas no arquivo sem imprimir o valor,
+     aplica override por env (`a.b` -> `A_B`) e valida chaves/faixas obrigatórias.
+   - `loadClientConfig(Path [, Map env])` / `parseClientConfig(Properties, env)`:
+     Valida `server.host`, `google.client.id`, `GOOGLE_CLIENT_SECRET` e restringe
+     `dev.mode=true` apenas a loopback (D6). Lança `IllegalArgumentException` em erro.
+
+2. `ServerConfig.java` (~60 linhas, `record`) — Modelo imutável do servidor
+   - Guarda porta, keystores, `googleClientId`, timeouts, listas de política e `devMode`.
+   - Senhas em `char[]` com cópia defensiva, ocultas como `[REDACTED]` no `toString()`
+     e zeráveis com `wipeSecrets()`.
+
+3. `ClientConfig.java` (~45 linhas, `record`) — Modelo imutável do cliente
+   - Guarda `serverHost`, `serverPort`, `tp3PinnedCert`, `googleClientId`,
+     `tlsTruststore` (`null` = padrão do JDK), timeout do login e `devMode`.
+   - `googleClientSecret` em `char[]`, oculto no `toString()` e zerável via `wipeSecrets()`.
+
+B) Pacote `securechat.common.log` (`src/main/java/securechat/common/log/`):
+
+4. `AuthFailureReason.java` (~38 linhas, `enum`)
+   - Lista fechada dos motivos técnicos de falha na autenticação OIDC.
+
+5. `PolicyDenyReason.java` (~21 linhas, `enum`)
+   - Lista fechada dos motivos de bloqueio por política de autorização.
+
+6. `UserAudit.java` (~50 linhas, `record`)
+   - `UserAudit.of(rawSub, email [, includeEmail])`: calcula o hash SHA-256 truncado
+     (8 bytes hex, via `Bytes.sha256`/`Bytes.shortHex`) do `sub` e extrai o domínio
+     do e-mail. Só guarda o e-mail completo se `includeEmail == true`. Rejeita tokens.
+
+C) Classe atualizada em `securechat.common`:
+
+7. `SecureLog.java` (~135 linhas)
+   - `tlsEstablished(SSLSession)` recebe direto a sessão TLS do JDK (sem classe extra).
+   - `authSuccess(ClientId, UserAudit)`, `authFailure(AuthFailureReason [, int])` e
+     `policyDenied(UserAudit, PolicyDenyReason)`.
+   - Nenhum método TP4 aceita `String` livre nem `byte[]`. Métodos do TP3 intactos.
+
+--------------------------------------------------------------------------------
+3. TESTES CRIADOS NA TASK 01 (11 NOVOS TESTES -> 54 TOTAL VERDES)
+--------------------------------------------------------------------------------
+- `src/test/java/securechat/auth/config/AuthConfigTest.java` (7 testes):
+  * Carga válida + override por env + `toString()` sem segredos + `wipeSecrets()`.
+  * Falta de chaves obrigatórias (`google.client.id`, `TLS_KEYSTORE_PASS`, `GOOGLE_CLIENT_SECRET`).
+  * Rejeição de senhas/segredos dentro de `.properties` sem imprimir o valor.
+  * Tipos/faixas inválidos, placeholders, arquivo ausente e `dev.mode` só em loopback.
+- `src/test/java/securechat/common/SecureLogTp4Test.java` (4 testes):
+  * Reflexão provando ausência de `byte[]` e de `String`/`CharSequence` livre nos métodos TP4.
+  * `UserAudit` rejeitando JWT e formatos inválidos.
+  * Saída real do log (TLS via `SSLSession`, `sub_fp`, domínio, motivos) sem `sub` bruto nem e-mail.
+
+--------------------------------------------------------------------------------
+4. COMO MOSTRAR AO PROFESSOR
+--------------------------------------------------------------------------------
+- Rodar: `.\mvnw.cmd -Dtest=AuthConfigTest,SecureLogTp4Test test`
+- Mostrar `AuthConfig.java` (bloqueio de segredos em `.properties`) e `SecureLog.java`
+  + `UserAudit.java` (impossível logar ID Token por construção de tipos).

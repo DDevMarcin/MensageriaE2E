@@ -1,5 +1,7 @@
 package securechat.client;
 
+import securechat.auth.config.AuthConfig;
+import securechat.auth.config.ClientConfig;
 import securechat.common.AesGcm;
 import securechat.common.Bytes;
 import securechat.common.CertUtil;
@@ -11,7 +13,11 @@ import securechat.common.Messages;
 import securechat.common.ProtocolException;
 import securechat.common.SecureLog;
 import securechat.common.X25519Util;
+import securechat.tls.TlsContexts;
+import securechat.tls.TransportFactory;
 
+import javax.net.ssl.SSLSession;
+import javax.net.ssl.SSLSocket;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -43,6 +49,7 @@ public final class Client implements AutoCloseable {
     private final KeyPair keyPair;
     private final byte[] pkClient;
     private final X509Certificate certPinado;
+    private final TransportFactory transport;
     private final PeerTable peerTable = new PeerTable();
     private final ReentrantLock writeLock = new ReentrantLock();
     private final ReentrantLock ctrlLock = new ReentrantLock();
@@ -64,22 +71,33 @@ public final class Client implements AutoCloseable {
     private volatile Consumer<String> rejectionListener = reason -> {};
 
     /**
-     * Cria uma instância de cliente com {@link ClientId} e par X25519 efêmero fornecidos.
+     * Cria uma instância de cliente com {@link ClientId}, par X25519 efêmero e {@link TransportFactory}.
      */
-    public Client(ClientId selfId, KeyPair keyPair, X509Certificate certPinado)
+    public Client(ClientId selfId, KeyPair keyPair, X509Certificate certPinado, TransportFactory transport)
             throws ProtocolException {
         this.selfId = Objects.requireNonNull(selfId, "selfId não pode ser nulo");
         this.keyPair = Objects.requireNonNull(keyPair, "keyPair não pode ser nulo");
         this.pkClient = X25519Util.toRawPublicKey(keyPair.getPublic());
         this.certPinado = Objects.requireNonNull(certPinado, "certPinado não pode ser nulo");
+        this.transport = Objects.requireNonNull(transport, "transport não pode ser nulo");
     }
 
     /**
-     * Cria uma instância de cliente gerando automaticamente um novo {@link ClientId} (UUID v4)
-     * e um novo par de chaves X25519 efêmero.
+     * Cria uma instância de cliente gerando {@link ClientId} e par X25519 com {@link TransportFactory} (TLS 1.3 ou dev).
      */
+    public Client(X509Certificate certPinado, TransportFactory transport) throws ProtocolException {
+        this(ClientId.random(), X25519Util.generateKeyPair(), certPinado, transport);
+    }
+
+    /** Construtor legado TP3 (modo dev loopback). */
+    public Client(ClientId selfId, KeyPair keyPair, X509Certificate certPinado)
+            throws ProtocolException {
+        this(selfId, keyPair, certPinado, TransportFactory.plainDev());
+    }
+
+    /** Construtor legado TP3 (modo dev loopback). */
     public Client(X509Certificate certPinado) throws ProtocolException {
-        this(ClientId.random(), X25519Util.generateKeyPair(), certPinado);
+        this(ClientId.random(), X25519Util.generateKeyPair(), certPinado, TransportFactory.plainDev());
     }
 
     /**
@@ -118,6 +136,11 @@ public final class Client implements AutoCloseable {
         return keyPair.getPrivate();
     }
 
+    /** Retorna a {@link SSLSession} ativa quando conectado via TLS 1.3 (ou {@code null} em modo dev). */
+    public SSLSession tlsSession() {
+        return socket instanceof SSLSocket ssl ? ssl.getSession() : null;
+    }
+
     public void setMessageListener(BiConsumer<ClientId, String> listener) {
         this.messageListener = Objects.requireNonNull(listener);
     }
@@ -139,12 +162,12 @@ public final class Client implements AutoCloseable {
     }
 
     /**
-     * Conecta ao servidor TCP, executa o {@link ClientHandshake} e inicia a virtual thread
-     * leitora para processar mensagens {@code CONTROL} e {@code E2E}.
+     * Conecta ao servidor (TLS 1.3 por padrão ou TCP puro em dev), executa o {@link ClientHandshake}
+     * e inicia a virtual thread leitora para processar mensagens {@code CONTROL} e {@code E2E}.
      */
     public void connect(String host, int port, int handshakeTimeoutMs)
             throws ProtocolException, IOException {
-        socket = new Socket(host, port);
+        socket = transport.connect(host, port, handshakeTimeoutMs);
         in = new DataInputStream(socket.getInputStream());
         out = new DataOutputStream(socket.getOutputStream());
 
@@ -399,16 +422,42 @@ public final class Client implements AutoCloseable {
 
     /**
      * Ponto de entrada de linha de comando (`scripts/run-client`).
-     * Uso: {@code java securechat.client.Client [host] [porta] [caminho_server_crt]}
+     * Uso TP4: {@code java securechat.client.Client --config config/client.properties}
+     * Uso TP3 (dev): {@code java securechat.client.Client [host] [porta] [caminho_server_crt]}
      */
     public static void main(String[] args) {
         try {
-            String host = args.length >= 1 ? args[0] : "127.0.0.1";
-            int port = args.length >= 2 ? Integer.parseInt(args[1]) : Constants.DEFAULT_PORT;
-            Path certPath = args.length >= 3 ? Path.of(args[2]) : Path.of(Constants.DEFAULT_CERT_PATH);
+            String host;
+            int port;
+            Path certPath;
+            TransportFactory transport;
+
+            if (args.length >= 2 && "--config".equals(args[0])) {
+                ClientConfig cfg = AuthConfig.loadClientConfig(Path.of(args[1]));
+                try {
+                    host = cfg.serverHost();
+                    port = cfg.serverPort();
+                    certPath = cfg.tp3PinnedCert();
+                    if (cfg.devMode()) {
+                        transport = TransportFactory.plainDev();
+                    } else {
+                        String tsPassEnv = System.getenv("TLS_TRUSTSTORE_PASS");
+                        char[] tsPass = cfg.tlsTruststore() == null ? null
+                                : (tsPassEnv != null && !tsPassEnv.isEmpty() ? tsPassEnv : "changeit").toCharArray();
+                        transport = TransportFactory.tls(TlsContexts.createClientContext(cfg.tlsTruststore(), tsPass));
+                    }
+                } finally {
+                    cfg.wipeSecrets();
+                }
+            } else {
+                host = args.length >= 1 ? args[0] : "127.0.0.1";
+                port = args.length >= 2 ? Integer.parseInt(args[1]) : Constants.DEFAULT_PORT;
+                certPath = args.length >= 3 ? Path.of(args[2]) : Path.of(Constants.DEFAULT_CERT_PATH);
+                transport = TransportFactory.plainDev();
+            }
 
             X509Certificate pinned = CertUtil.loadPinnedCertificate(certPath);
-            try (Client client = new Client(pinned)) {
+            try (Client client = new Client(pinned, transport)) {
                 Cli cli = new Cli(client);
                 cli.startInteractive(host, port);
             }

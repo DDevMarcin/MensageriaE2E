@@ -1,6 +1,6 @@
 # 06 — Guia Técnico: TLS no JDK, Let's Encrypt, Google OIDC e Bibliotecas
 
-> Bibliotecas externas **liberadas** (regras no `AGENTS.md` §3). Antes de usar qualquer API de biblioteca, **consulte a documentação da versão escolhida** (nomes de classes mudam entre versões).
+> **Bibliotecas externas totalmente liberadas** no TP4 (não precisa reimplementar manualmente funções nativas para JWT, JWKS, JSON, etc.; ver regras em `AGENTS.md` §3). Antes de usar qualquer API de biblioteca, **consulte a documentação da versão escolhida** (nomes de classes mudam entre versões).
 
 ## 1. Maven e dependências
 - `pom.xml`: `maven.compiler.release=21`, Maven Wrapper (`mvn wrapper:wrapper`), `maven-surefire-plugin` (JUnit 5).

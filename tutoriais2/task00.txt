@@ -1,0 +1,77 @@
+================================================================================
+TASK 00 — Baseline e Migração para Maven + JUnit 5 (TP4)
+================================================================================
+Objetivo da task: preparar a base do TP4 sem alterar nenhuma lógica do E2E do TP3,
+migrando o build manual para Maven + Maven Wrapper e os 43 testes para JUnit 5.
+Diagrama de sequência: `tutoriais2/diagramas/task00.md`.
+
+--------------------------------------------------------------------------------
+0. EXPLICAÇÃO SIMPLES DE CADA ARQUIVO/CLASSE (SEM TERMOS TÉCNICOS)
+--------------------------------------------------------------------------------
+- `pom.xml`: é a "receita do bolo" do projeto — diz ao Maven que usamos Java 21,
+  quais bibliotecas baixar e como montar o arquivo final executável.
+- `mvnw` / `mvnw.cmd`: são atalhos que baixam e rodam o Maven automaticamente,
+  assim o projeto funciona em qualquer PC mesmo sem instalar o Maven antes.
+- `config/*.example`: são modelos de ficha de configuração para preencher depois;
+  os arquivos reais com dados de verdade ficam bloqueados no `.gitignore`.
+- `ConstantsTest.java`: é o teste de checagem básica que antigamente ficava dentro
+  do `TestRunner` — agora roda sozinho dentro do JUnit 5 junto com os outros 42 testes.
+- Scripts (`scripts/*.bat` e `*.sh`): botões de atalho atualizados para mandar o
+  Maven compilar e rodar o programa final (`target/securechat-all.jar`).
+
+--------------------------------------------------------------------------------
+1. O QUE FOI FEITO E POR QUÊ
+--------------------------------------------------------------------------------
+1) Ponto de segurança no Git:
+   - Criada a tag `tp3-final` no commit `d6e8149` (estado final limpo do TP3).
+   - Restaurado o antigo `AGENTS.md` do TP3 em `docs/tp3/AGENTS-tp3.md`.
+   - Separada toda a documentação: TP3 congelado em `docs/tp3/` e `tutoriais1/`;
+     TP4 limpo em `docs/tp4/` e `tutoriais2/`.
+
+2) Migração para Maven (`pom.xml` + `mvnw` / `mvnw.cmd`):
+   - Java 21 com `-Xlint:all` (`maven-compiler-plugin:3.13.0`).
+   - JUnit 5 (`org.junit.jupiter:junit-jupiter:5.11.4`) via `maven-surefire-plugin:3.5.2`.
+   - Empacotamento em JAR único `target/securechat-all.jar` (`maven-shade-plugin:3.6.0`),
+     evitando montar classpath manual nos scripts quando entrarem libs externas do TP4.
+   - Maven Wrapper (`mvnw`, `mvnw.cmd`, `.mvn/wrapper/`) para rodar sem Maven global.
+
+3) Reorganização de pastas e segurança de segredos:
+   - Produção movida para `src/main/java/securechat/`.
+   - Testes movidos para `src/test/java/securechat/` e portados para `@Test` do JUnit 5.
+   - Criados modelos versionáveis `config/server.properties.example` e
+     `config/client.properties.example`.
+   - `.gitignore` atualizado para ignorar `target/`, `certs/*.p12`, `certs/*.pem`
+     e `config/*.properties` reais.
+   - Todos os scripts em `scripts/` (`.bat` e `.sh`) atualizados para `mvnw` e
+     `target/securechat-all.jar`.
+
+--------------------------------------------------------------------------------
+2. ARQUIVOS CRIADOS / ALTERADOS NA TASK 00
+--------------------------------------------------------------------------------
+- `pom.xml`                          : definição do projeto Maven, Java 21 e plugins.
+- `mvnw`, `mvnw.cmd`, `.mvn/wrapper/`: Maven Wrapper (Maven 3.9.16).
+- `.gitignore`                       : bloqueia `target/`, chaves `.p12`/`.pem` e `.properties` reais.
+- `config/server.properties.example` : modelo de configuração do servidor TP4.
+- `config/client.properties.example` : modelo de configuração do cliente TP4.
+- `src/test/java/securechat/common/ConstantsTest.java` (29 linhas):
+    Substitui o antigo `TestRunner.java` mantendo o teste `testConstantsSanity()` em JUnit 5.
+- Demais 10 classes de teste em `src/test/java/securechat/`:
+    Portadas de `public static void test*()` para `@Test void test*()` + `@BeforeAll`
+    silenciando o `SecureLog`. Em `RobustnessAndLogPolicyTest.java`, a auditoria estática
+    passou a varrer `src/main/java` (apenas código de produção).
+- `scripts/*.bat` e `scripts/*.sh`   : compilam com `mvnw package` e executam `target/securechat-all.jar`.
+
+--------------------------------------------------------------------------------
+3. ONDE ENTRA NA SEQUÊNCIA DO TP4
+--------------------------------------------------------------------------------
+  [Antes do runtime — Build & Regressão]
+  Código TP3 (src/main/java) -> mvnw test (JUnit 5: 43/43 verdes) -> target/securechat-all.jar
+  Garante que cada nova task do TP4 (T01..T09) pode ser testada com 1 comando e
+  nunca quebra a criptografia E2E do TP3.
+
+--------------------------------------------------------------------------------
+4. COMO DEMONSTRAR / VALIDAR
+--------------------------------------------------------------------------------
+- Rodar testes: `.\mvnw.cmd test` (ou `scripts\test.bat`) -> 43 testes TP3 verdes.
+- Rodar demos : `scripts\demo-all.bat` -> executa E2E, bitflip, replay e badframe
+  usando o JAR empacotado pelo Maven.
