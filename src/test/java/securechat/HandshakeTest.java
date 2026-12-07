@@ -1,5 +1,7 @@
 package securechat;
 
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import securechat.client.ClientHandshake;
 import securechat.common.Bytes;
 import securechat.common.CertUtil;
@@ -9,6 +11,7 @@ import securechat.common.Framing;
 import securechat.common.Messages;
 import securechat.common.ProtocolException;
 import securechat.common.RsaPss;
+import securechat.common.SecureLog;
 import securechat.common.X25519Util;
 import securechat.server.ServerHandshake;
 
@@ -26,8 +29,9 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class HandshakeTest {
 
-    private HandshakeTest() {
-        // Classe de testes não instanciável.
+    @BeforeAll
+    static void silenceLogs() {
+        SecureLog.setSilent(true);
     }
 
     /**
@@ -35,7 +39,8 @@ public final class HandshakeTest {
      * cliente e servidor derivam exatamente a mesma {@code Key_S2C} e concordam em
      * {@code client_id}, {@code pk_C} e {@code salt_srv}.
      */
-    public static void testHandshakeSuccess() throws Exception {
+    @Test
+    void testHandshakeSuccess() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(
@@ -85,7 +90,8 @@ public final class HandshakeTest {
      * Cenário 2: Certificado enviado pelo servidor diverge do certificado pinado no cliente
      * -> {@link ClientHandshake} aborta com {@link ProtocolException}.
      */
-    public static void testHandshakeWrongCertificateAborts() throws Exception {
+    @Test
+    void testHandshakeWrongCertificateAborts() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate realPinnedCert = CertUtil.loadPinnedCertificate(
@@ -130,7 +136,8 @@ public final class HandshakeTest {
      * Cenário 3: Assinatura RSA-PSS adulterada no {@code HELLO_REPLY}
      * -> {@link ClientHandshake} aborta com {@link ProtocolException}.
      */
-    public static void testHandshakeCorruptedSignatureAborts() throws Exception {
+    @Test
+    void testHandshakeCorruptedSignatureAborts() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(
@@ -174,7 +181,8 @@ public final class HandshakeTest {
      * daquele enviado pelo cliente -> {@link ClientHandshake} detecta divergência no {@code H}
      * recalculado localmente e aborta com {@link ProtocolException}.
      */
-    public static void testHandshakeSwappedClientIdInHashAborts() throws Exception {
+    @Test
+    void testHandshakeSwappedClientIdInHashAborts() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(
@@ -217,7 +225,8 @@ public final class HandshakeTest {
      * Cenário 5: Cliente conecta mas não envia {@code HELLO} dentro do timeout configurado
      * -> {@link ServerHandshake} lança {@link ProtocolException} por timeout sem travar a thread.
      */
-    public static void testHandshakeTimeoutHandled() throws Exception {
+    @Test
+    void testHandshakeTimeoutHandled() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
 

@@ -1,5 +1,7 @@
 package securechat;
 
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import securechat.client.Client;
 import securechat.client.PeerState;
 import securechat.common.AesGcm;
@@ -8,6 +10,7 @@ import securechat.common.CertUtil;
 import securechat.common.ClientId;
 import securechat.common.Constants;
 import securechat.common.Messages;
+import securechat.common.SecureLog;
 import securechat.common.X25519Util;
 import securechat.server.Server;
 import securechat.tools.TamperProxy;
@@ -32,15 +35,17 @@ import java.util.concurrent.TimeUnit;
  */
 public final class SecurityTests {
 
-    private SecurityTests() {
-        // Classe de testes não instanciável.
+    @BeforeAll
+    static void silenceLogs() {
+        SecureLog.setSilent(true);
     }
 
     /**
      * 1. Modo SNIFF: Verifica que o tráfego capturado na rede entre A e B não contém o
      * texto claro da mensagem, mas B decifra perfeitamente.
      */
-    public static void testSniffModeConfidentiality() throws Exception {
+    @Test
+    void testSniffModeConfidentiality() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(
@@ -89,7 +94,8 @@ public final class SecurityTests {
      * do 1º frame E2E em trânsito. O destinatário B rejeita por falha na tag GCM
      * ({@code tag mismatch}), não entrega texto corrompido e não atualiza {@code seqRecv}.
      */
-    public static void testBitflipRejectedByRecipient() throws Exception {
+    @Test
+    void testBitflipRejectedByRecipient() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(
@@ -142,7 +148,8 @@ public final class SecurityTests {
      * 3. Modo REPLAY (Anti-replay): O {@link TamperProxy} duplica o frame E2E em trânsito.
      * O destinatário B aceita o primeiro e rejeita a cópia repetida porque {@code seq_no <= seqRecv}.
      */
-    public static void testReplayRejectedByRecipient() throws Exception {
+    @Test
+    void testReplayRejectedByRecipient() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(
@@ -190,7 +197,8 @@ public final class SecurityTests {
      * frame negativo no servidor. O servidor desconecta com segurança a sessão infratora
      * (notificando {@code PEER_LEFT} aos demais) e continua operando perfeitamente para B e C.
      */
-    public static void testBadFrameDisconnectsSafelyWithoutCrashingServer() throws Exception {
+    @Test
+    void testBadFrameDisconnectsSafelyWithoutCrashingServer() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(
@@ -245,7 +253,8 @@ public final class SecurityTests {
      * 5. Anti-spoof de {@code sender_id}: Se um cliente A tentar enviar um frame E2E cujo
      * campo {@code sender_id} finge ser C, o servidor descarta o frame imediatamente.
      */
-    public static void testForgedSenderIdDiscardedByServer() throws Exception {
+    @Test
+    void testForgedSenderIdDiscardedByServer() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(
@@ -293,7 +302,8 @@ public final class SecurityTests {
      * desconecta, e depois reconecta com o mesmo {@code client_id} e novo par X25519; B
      * substitui o estado antigo em {@code PEER_JOINED} e conversa com A usando as novas chaves.
      */
-    public static void testEndToEndReconnectionWithSameClientId() throws Exception {
+    @Test
+    void testEndToEndReconnectionWithSameClientId() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(

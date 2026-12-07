@@ -1,5 +1,7 @@
 package securechat.common;
 
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import securechat.Assert;
 
 import java.nio.charset.StandardCharsets;
@@ -20,8 +22,9 @@ public final class CryptoPrimitivesTest {
 
     private static final HexFormat HEX = HexFormat.of();
 
-    private CryptoPrimitivesTest() {
-        // Classe de testes não instanciável.
+    @BeforeAll
+    static void silenceLogs() {
+        SecureLog.setSilent(true);
     }
 
     /**
@@ -29,7 +32,8 @@ public final class CryptoPrimitivesTest {
      * comprovando que a conversão little-endian raw de 32 bytes está exata e que
      * {@code ECDH(sk_A, pk_B) == ECDH(sk_B, pk_A) == K}.
      */
-    public static void testX25519Rfc7748Vector() throws Exception {
+    @Test
+    void testX25519Rfc7748Vector() throws Exception {
         byte[] alicePrivate = HEX.parseHex(
                 "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
         byte[] alicePublicExpected = HEX.parseHex(
@@ -66,7 +70,8 @@ public final class CryptoPrimitivesTest {
      * Valida geração aleatória de pares X25519, round-trip de chave pública raw de 32 bytes,
      * simetria do ECDH e rejeição de ponto de ordem baixa (chave pública toda zero -> Z zero).
      */
-    public static void testX25519RoundTripAndLowOrderRejection() throws Exception {
+    @Test
+    void testX25519RoundTripAndLowOrderRejection() throws Exception {
         KeyPair kpA = X25519Util.generateKeyPair();
         KeyPair kpB = X25519Util.generateKeyPair();
 
@@ -98,7 +103,8 @@ public final class CryptoPrimitivesTest {
     /**
      * Valida o HKDF-SHA256 manual contra o vetor oficial do RFC 5869 Apêndice A.1 (Test Case 1).
      */
-    public static void testHkdfRfc5869Vector() throws Exception {
+    @Test
+    void testHkdfRfc5869Vector() throws Exception {
         byte[] ikm = HEX.parseHex("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b");
         byte[] salt = HEX.parseHex("000102030405060708090a0b0c");
         byte[] info = HEX.parseHex("f0f1f2f3f4f5f6f7f8f9");
@@ -130,7 +136,8 @@ public final class CryptoPrimitivesTest {
      * Valida o AES-128-GCM: round-trip com AAD, e rejeição imediata (tag mismatch ->
      * {@link ProtocolException}) ao inverter 1 bit no ciphertext, na tag GCM ou no AAD.
      */
-    public static void testAesGcmRoundTripAndTamperDetection() throws Exception {
+    @Test
+    void testAesGcmRoundTripAndTamperDetection() throws Exception {
         byte[] key = Bytes.randomBytes(Constants.AES_KEY_BYTES);
         byte[] ivBase = Bytes.randomBytes(Constants.IV_BASE_BYTES);
         byte[] nonce = AesGcm.buildNonce(ivBase, 0L);
@@ -173,7 +180,8 @@ public final class CryptoPrimitivesTest {
      * assinatura válida passa; assinatura corrompida, {@code H} alterado ou parâmetros
      * PSS divergentes (ex.: salt de 20 B em vez de 32 B) lançam {@link ProtocolException}.
      */
-    public static void testRsaPssSignVerifyAndMismatchedParams() throws Exception {
+    @Test
+    void testRsaPssSignVerifyAndMismatchedParams() throws Exception {
         KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
         kpg.initialize(Constants.RSA_MIN_BITS);
         KeyPair rsaKp = kpg.generateKeyPair();

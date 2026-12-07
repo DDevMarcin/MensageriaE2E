@@ -19,11 +19,46 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Servidor relay/rendezvous multi-cliente do SecureChat.
  *
- * <p>Utiliza um {@link ServerSocket} bloqueante combinado com virtual threads do Java 21
- * ({@link Executors#newVirtualThreadPerTaskExecutor()}), criando uma virtual thread leve
- * para cada conexão aceita ({@link ClientConnection}).</p>
+ * <p>
+ * Utiliza um {@link ServerSocket} bloqueante combinado com virtual threads do
+ * Java 21
+ * ({@link Executors#newVirtualThreadPerTaskExecutor()}), criando uma virtual
+ * thread leve
+ * para cada conexão aceita ({@link ClientConnection}).
+ * </p>
  */
 public final class Server implements AutoCloseable {
+
+    /**
+     * Ponto de entrada de linha de comando (`scripts/run-server`).
+     * Uso: {@code java securechat.server.Server [porta] [caminho_p12]}
+     */
+
+    public static void main(String[] args) {
+        try {
+            int port = Constants.DEFAULT_PORT;
+            if (args.length >= 1) {
+                port = Integer.parseInt(args[0]);
+            }
+            Path keystorePath = args.length >= 2
+                    ? Path.of(args[1])
+                    : Path.of(Constants.DEFAULT_KEYSTORE_PATH);
+
+            CertUtil.ServerIdentity identity = CertUtil.loadServerIdentity(
+                    keystorePath, CertUtil.resolveKeystorePassword());
+            try (Server server = new Server(port, identity)) {
+                server.start();
+                Runtime.getRuntime().addShutdownHook(new Thread(server::close));
+                // Mantém a thread principal viva enquanto o servidor estiver rodando
+                if (server.acceptThread != null) {
+                    server.acceptThread.join();
+                }
+            }
+        } catch (ProtocolException | IOException | InterruptedException | IllegalArgumentException e) {
+            SecureLog.error("Falha fatal no servidor", e.getMessage());
+            System.exit(1);
+        }
+    }
 
     private final CertUtil.ServerIdentity serverIdentity;
     private final SessionRegistry registry = new SessionRegistry();
@@ -64,7 +99,8 @@ public final class Server implements AutoCloseable {
     }
 
     /**
-     * Retorna a porta TCP em que o servidor está escutando (útil quando iniciado com porta 0).
+     * Retorna a porta TCP em que o servidor está escutando (útil quando iniciado
+     * com porta 0).
      */
     public int getPort() {
         return serverSocket.getLocalPort();
@@ -105,7 +141,8 @@ public final class Server implements AutoCloseable {
     }
 
     /**
-     * Encerra o {@link ServerSocket}, fecha todas as sessões ativas e aguarda o executor
+     * Encerra o {@link ServerSocket}, fecha todas as sessões ativas e aguarda o
+     * executor
      * de virtual threads finalizar.
      */
     @Override
@@ -133,34 +170,4 @@ public final class Server implements AutoCloseable {
         SecureLog.info("Servidor encerrado");
     }
 
-    /**
-     * Ponto de entrada de linha de comando (`scripts/run-server`).
-     * Uso: {@code java securechat.server.Server [porta] [caminho_p12]}
-     */
-    public static void main(String[] args) {
-        try {
-            int port = Constants.DEFAULT_PORT;
-            if (args.length >= 1) {
-                port = Integer.parseInt(args[0]);
-            }
-            Path keystorePath = args.length >= 2
-                    ? Path.of(args[1])
-                    : Path.of(Constants.DEFAULT_KEYSTORE_PATH);
-
-            CertUtil.ServerIdentity identity = CertUtil.loadServerIdentity(
-                    keystorePath, CertUtil.resolveKeystorePassword());
-            try (Server server = new Server(port, identity)) {
-                server.start();
-                Runtime.getRuntime().addShutdownHook(new Thread(server::close));
-                // Mantém a thread principal viva enquanto o servidor estiver rodando
-                if (server.acceptThread != null) {
-                    server.acceptThread.join();
-                }
-            }
-        } catch (ProtocolException | IOException | InterruptedException | IllegalArgumentException e) {
-            SecureLog.error("Falha fatal no servidor", e.getMessage());
-            System.exit(1);
-        }
-    }
 }
-

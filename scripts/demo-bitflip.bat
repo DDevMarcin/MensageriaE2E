@@ -5,6 +5,5 @@ cd /d "%~dp0\.."
 call "%~dp0\build.bat"
 if errorlevel 1 exit /b %ERRORLEVEL%
 
-java -cp out securechat.tools.DemoScenarioRunner bitflip
+java -cp target\securechat-all.jar securechat.tools.DemoScenarioRunner bitflip
 exit /b %ERRORLEVEL%
-

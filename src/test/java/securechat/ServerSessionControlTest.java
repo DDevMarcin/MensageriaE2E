@@ -1,5 +1,7 @@
 package securechat;
 
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import securechat.client.ClientHandshake;
 import securechat.common.AesGcm;
 import securechat.common.CertUtil;
@@ -7,6 +9,7 @@ import securechat.common.ClientId;
 import securechat.common.Constants;
 import securechat.common.Framing;
 import securechat.common.Messages;
+import securechat.common.SecureLog;
 import securechat.common.X25519Util;
 import securechat.server.Server;
 
@@ -25,8 +28,9 @@ import java.util.List;
  */
 public final class ServerSessionControlTest {
 
-    private ServerSessionControlTest() {
-        // Classe de testes não instanciável.
+    @BeforeAll
+    static void silenceLogs() {
+        SecureLog.setSilent(true);
     }
 
     /**
@@ -78,7 +82,8 @@ public final class ServerSessionControlTest {
      * ordem correta de {@code seq_no}, e ao desconectar C2 verifica que C1 e C3 recebem
      * {@code PEER_LEFT(C2)}.
      */
-    public static void testThreeClientsJoinAndLeaveNotifications() throws Exception {
+    @Test
+    void testThreeClientsJoinAndLeaveNotifications() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(
@@ -145,7 +150,8 @@ public final class ServerSessionControlTest {
      * de uma sessão ativa faz o servidor enviar {@code CONTROL(ERROR)} para a nova conexão
      * e fechá-la, mantendo a sessão original intacta e sem enviar {@code PEER_LEFT}.
      */
-    public static void testDuplicateActiveClientIdRejected() throws Exception {
+    @Test
+    void testDuplicateActiveClientIdRejected() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(

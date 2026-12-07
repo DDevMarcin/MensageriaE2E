@@ -1,5 +1,7 @@
 package securechat.common;
 
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import securechat.Assert;
 
 import java.io.ByteArrayInputStream;
@@ -15,14 +17,16 @@ import java.util.Map;
  */
 public final class FramingAndUtilsTest {
 
-    private FramingAndUtilsTest() {
-        // Classe de testes não instanciável.
+    @BeforeAll
+    static void silenceLogs() {
+        SecureLog.setSilent(true);
     }
 
     /**
      * Verifica que um frame válido é escrito e lido de volta com tipo e payload idênticos.
      */
-    public static void testFrameOk() throws Exception {
+    @Test
+    void testFrameOk() throws Exception {
         byte[] payload = new byte[] {10, 20, 30, 40, 50};
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         Framing.writeFrame(new DataOutputStream(baos), Constants.TYPE_HELLO, payload);
@@ -40,7 +44,8 @@ public final class FramingAndUtilsTest {
      * Verifica que um frame truncado no meio do payload (declara 20 bytes, entrega 5)
      * lança {@link FramingException} com {@code isCleanEof() == false}.
      */
-    public static void testFrameTruncated() {
+    @Test
+    void testFrameTruncated() {
         byte[] wire = ByteBuffer.allocate(4 + 1 + 4)
                 .putInt(20) // declara 20 bytes após o prefixo, mas só há 5
                 .put(Constants.TYPE_E2E)
@@ -56,7 +61,8 @@ public final class FramingAndUtilsTest {
     /**
      * Verifica que um frame com tamanho declarado 0 lança {@link FramingException}.
      */
-    public static void testFrameZeroLength() {
+    @Test
+    void testFrameZeroLength() {
         byte[] wire = ByteBuffer.allocate(4).putInt(0).array();
         Assert.assertThrows(
                 FramingException.class,
@@ -67,7 +73,8 @@ public final class FramingAndUtilsTest {
      * Verifica que um frame com tamanho declarado negativo lança {@link FramingException}
      * sem tentar alocar array negativo ({@code NegativeArraySizeException}).
      */
-    public static void testFrameNegativeLength() {
+    @Test
+    void testFrameNegativeLength() {
         byte[] wire = ByteBuffer.allocate(4).putInt(-42).array();
         Assert.assertThrows(
                 FramingException.class,
@@ -78,7 +85,8 @@ public final class FramingAndUtilsTest {
      * Verifica que um frame com tamanho declarado acima de {@link Constants#MAX_FRAME}
      * lança {@link FramingException} antes de alocar memória, tantando na leitura quanto na escrita.
      */
-    public static void testFrameExceedsMaxLength() {
+    @Test
+    void testFrameExceedsMaxLength() {
         byte[] wire = ByteBuffer.allocate(4).putInt(Constants.MAX_FRAME + 1).array();
         Assert.assertThrows(
                 FramingException.class,
@@ -96,7 +104,8 @@ public final class FramingAndUtilsTest {
      * funcionam corretamente como chave em {@link HashMap} ({@code equals} e {@code hashCode}
      * por valor, e não por referência de {@code byte[]}).
      */
-    public static void testClientIdAsMapKey() throws Exception {
+    @Test
+    void testClientIdAsMapKey() throws Exception {
         byte[] raw1 = new byte[Constants.CLIENT_ID_BYTES];
         for (int i = 0; i < raw1.length; i++) {
             raw1[i] = (byte) (i + 1);
@@ -124,7 +133,8 @@ public final class FramingAndUtilsTest {
      * Verifica a comparação lexicográfica sem sinal ({@code Arrays.compareUnsigned}):
      * um byte {@code 0x80} (128 unsigned, -128 signed) deve ser MAIOR que {@code 0x7F} (127).
      */
-    public static void testClientIdUnsignedComparison() throws Exception {
+    @Test
+    void testClientIdUnsignedComparison() throws Exception {
         byte[] bytesLow = new byte[Constants.CLIENT_ID_BYTES];
         byte[] bytesHigh = new byte[Constants.CLIENT_ID_BYTES];
         bytesLow[0] = (byte) 0x7F;  // 127
@@ -144,7 +154,8 @@ public final class FramingAndUtilsTest {
     /**
      * Verifica os utilitários de {@link Bytes} (concatenação, big-endian, wipe, fingerprint).
      */
-    public static void testBytesAndFingerprint() throws Exception {
+    @Test
+    void testBytesAndFingerprint() throws Exception {
         byte[] a = new byte[] {1, 2};
         byte[] b = new byte[] {3, 4, 5};
         Assert.assertArrayEquals(new byte[] {1, 2, 3, 4, 5}, Bytes.concat(a, b));

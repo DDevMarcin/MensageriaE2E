@@ -1,5 +1,7 @@
 package securechat;
 
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import securechat.client.Client;
 import securechat.client.PeerState;
 import securechat.common.Bytes;
@@ -8,6 +10,7 @@ import securechat.common.ClientId;
 import securechat.common.Constants;
 import securechat.common.Messages;
 import securechat.common.ProtocolException;
+import securechat.common.SecureLog;
 import securechat.common.X25519Util;
 
 import java.nio.file.Path;
@@ -22,8 +25,9 @@ import java.util.List;
  */
 public final class ClientPeerDerivationTest {
 
-    private ClientPeerDerivationTest() {
-        // Classe de testes não instanciável.
+    @BeforeAll
+    static void silenceLogs() {
+        SecureLog.setSilent(true);
     }
 
     /**
@@ -32,7 +36,8 @@ public final class ClientPeerDerivationTest {
      * {@code A.keySend == B.keyRecv}, {@code A.keyRecv == B.keySend} e {@code A.salt == B.salt},
      * sendo {@code keySend != keyRecv}.
      */
-    public static void testCrossKeyDerivationSymmetry() throws Exception {
+    @Test
+    void testCrossKeyDerivationSymmetry() throws Exception {
         ClientId id1 = ClientId.random();
         ClientId id2 = ClientId.random();
 
@@ -73,7 +78,8 @@ public final class ClientPeerDerivationTest {
      * substitui o {@link PeerState}, gerando chaves completamente diferentes e zerando
      * os contadores {@code seqSend = 0} e {@code seqRecv = -1}.
      */
-    public static void testReconnectionGeneratesNewKeysAndResetsCounters() throws Exception {
+    @Test
+    void testReconnectionGeneratesNewKeysAndResetsCounters() throws Exception {
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(
                 Path.of(Constants.DEFAULT_CERT_PATH));
         ClientId selfId = ClientId.random();
@@ -127,7 +133,8 @@ public final class ClientPeerDerivationTest {
      * de controle são rejeitadas com {@link ProtocolException}, e um frame de controle com
      * tag GCM inválida não avança {@code ctrlSeqRecv}.
      */
-    public static void testControlChannelReplayAndTamperRejected() throws Exception {
+    @Test
+    void testControlChannelReplayAndTamperRejected() throws Exception {
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(
                 Path.of(Constants.DEFAULT_CERT_PATH));
         ClientId selfId = ClientId.random();

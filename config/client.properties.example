@@ -1,0 +1,23 @@
+# Exemplo de configuração do cliente (TP4).
+# Copie este arquivo para config/client.properties (não versionado) e preencha.
+# O segredo do app Google (Desktop) NUNCA fica aqui: informe via variável de ambiente
+# GOOGLE_CLIENT_SECRET.
+
+# Hostname DNS do certificado Let's Encrypt do servidor (não usar IP!)
+server.host=chat.seu-dominio.exemplo
+server.port=8443
+
+# Certificado público RSA pinado do handshake interno do TP3
+tp3.pinned.cert=certs/server.crt
+
+# Client ID do aplicativo OAuth 2.0 tipo Desktop (Google Cloud Console)
+google.client.id=SEU_GOOGLE_CLIENT_ID.apps.googleusercontent.com
+
+# Timeout do login no navegador / receptor loopback (em segundos)
+oidc.login.timeout.seconds=120
+
+# Truststore customizado: DEIXAR VAZIO em produção/demo (usa truststore padrão do JDK)
+tls.truststore=
+
+# Modo dev (TCP puro + verificador fake) — SOMENTE em loopback e nunca como padrão
+dev.mode=false

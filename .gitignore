@@ -1,12 +1,17 @@
-# Saída de compilação Java
+# Saída de compilação Java / Maven
 out/
+target/
 
-# Chave privada do servidor (PKCS#12) — nunca versionar
+# Chaves privadas e certificados sensíveis — nunca versionar
 certs/server.p12
+certs/*.p12
+certs/*.pem
+
+# Configurações reais com client_id / hosts locais — só *.example vão para o Git
+config/*.properties
 
 # Arquivos temporários de IDE / SO
 .idea/
 *.iml
 .DS_Store
 Thumbs.db
-

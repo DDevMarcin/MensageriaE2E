@@ -1,5 +1,7 @@
 package securechat.common;
 
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import securechat.Assert;
 
 import java.nio.ByteBuffer;
@@ -13,14 +15,16 @@ import java.util.List;
  */
 public final class MessagesTest {
 
-    private MessagesTest() {
-        // Classe de testes não instanciável.
+    @BeforeAll
+    static void silenceLogs() {
+        SecureLog.setSilent(true);
     }
 
     /**
      * Testa round-trip e validação de tamanhos para {@code 0x01 HELLO}.
      */
-    public static void testHelloRoundTripAndMalformed() throws Exception {
+    @Test
+    void testHelloRoundTripAndMalformed() throws Exception {
         ClientId id = ClientId.random();
         byte[] pkC = Bytes.randomBytes(Constants.X25519_KEY_BYTES);
 
@@ -40,7 +44,8 @@ public final class MessagesTest {
     /**
      * Testa round-trip e rejeição de comprimentos inconsistentes em {@code 0x02 HELLO_REPLY}.
      */
-    public static void testHelloReplyRoundTripAndMalformed() throws Exception {
+    @Test
+    void testHelloReplyRoundTripAndMalformed() throws Exception {
         byte[] pkS = Bytes.randomBytes(Constants.X25519_KEY_BYTES);
         byte[] salt = Bytes.randomBytes(Constants.SALT_BYTES);
         byte[] sig = Bytes.randomBytes(256);
@@ -70,7 +75,8 @@ public final class MessagesTest {
      * Testa round-trip de todos os 5 opcodes de {@code 0x03 CONTROL} (incluindo cifragem
      * e decifragem com {@code Key_S2C}) e rejeição de entradas malformadas.
      */
-    public static void testControlMessagesRoundTripAndMalformed() throws Exception {
+    @Test
+    void testControlMessagesRoundTripAndMalformed() throws Exception {
         byte[] keyS2C = Bytes.randomBytes(Constants.AES_KEY_BYTES);
         ClientId client = ClientId.random();
 
@@ -140,7 +146,8 @@ public final class MessagesTest {
      * Testa round-trip do frame {@code 0x04 E2E} e rejeição de frames truncados,
      * com {@code seq_no} negativo ou com {@code seq_no} do nonce divergente do cabeçalho.
      */
-    public static void testE2eFrameRoundTripAndMalformed() throws Exception {
+    @Test
+    void testE2eFrameRoundTripAndMalformed() throws Exception {
         ClientId sender = ClientId.random();
         ClientId recipient = ClientId.random();
         byte[] key = Bytes.randomBytes(Constants.AES_KEY_BYTES);

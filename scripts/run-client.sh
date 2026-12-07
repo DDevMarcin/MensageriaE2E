@@ -3,5 +3,4 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ./scripts/build.sh
-java -cp out securechat.client.Client "$@"
-
+java -cp target/securechat-all.jar securechat.client.Client "$@"

@@ -1,5 +1,7 @@
 package securechat.common;
 
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import securechat.Assert;
 
 import java.nio.file.Files;
@@ -14,8 +16,9 @@ import java.security.cert.X509Certificate;
  */
 public final class CertUtilTest {
 
-    private CertUtilTest() {
-        // Classe de testes não instanciável.
+    @BeforeAll
+    static void silenceLogs() {
+        SecureLog.setSilent(true);
     }
 
     /**
@@ -23,7 +26,8 @@ public final class CertUtilTest {
      * assina um hash {@code H} de handshake com a {@code PrivateKey} do keystore e verifica
      * com a {@code PublicKey} extraída do certificado pinado.
      */
-    public static void testLoadKeystoreAndVerifyPinnedCert() throws Exception {
+    @Test
+    void testLoadKeystoreAndVerifyPinnedCert() throws Exception {
         Path p12Path = Path.of(Constants.DEFAULT_KEYSTORE_PATH);
         Path crtPath = Path.of(Constants.DEFAULT_CERT_PATH);
 
@@ -62,7 +66,8 @@ public final class CertUtilTest {
      * Verifica que {@code certs/server.p12} está listado no {@code .gitignore} para nunca
      * vazar a chave privada no controle de versão.
      */
-    public static void testServerP12InGitignore() throws Exception {
+    @Test
+    void testServerP12InGitignore() throws Exception {
         String gitignore = Files.readString(Path.of(".gitignore"));
         Assert.assertTrue(gitignore.contains("certs/server.p12"),
                 ".gitignore deve conter certs/server.p12");

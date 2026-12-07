@@ -1,5 +1,7 @@
 package securechat;
 
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import securechat.client.Client;
 import securechat.common.CertUtil;
 import securechat.common.Constants;
@@ -28,7 +30,9 @@ import java.util.stream.Stream;
  */
 public final class RobustnessAndLogPolicyTest {
 
-    private RobustnessAndLogPolicyTest() {
+    @BeforeAll
+    static void silenceLogs() {
+        SecureLog.setSilent(true);
     }
 
     /**
@@ -36,7 +40,8 @@ public final class RobustnessAndLogPolicyTest {
      * payloads truncados, bytes aleatórios no socket e tipos de frame inválidos, mantendo
      * as sessões legítimas ativas.
      */
-    public static void testServerSurvivesRandomBytesEofAndMalformedTraffic() throws Exception {
+    @Test
+    void testServerSurvivesRandomBytesEofAndMalformedTraffic() throws Exception {
         CertUtil.ServerIdentity identity = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinned = CertUtil.loadPinnedCertificate(
@@ -112,7 +117,8 @@ public final class RobustnessAndLogPolicyTest {
      * T10.2: Servidor impõe {@code MAX_CLIENTS} enviando {@code CONTROL(ERROR, ERR_SERVER_FULL)}
      * à conexão excedente sem afetar os clientes já ativos, e libera a vaga após desconexão.
      */
-    public static void testServerMaxClientsLimitAndRecovery() throws Exception {
+    @Test
+    void testServerMaxClientsLimitAndRecovery() throws Exception {
         CertUtil.ServerIdentity identity = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinned = CertUtil.loadPinnedCertificate(
@@ -166,7 +172,8 @@ public final class RobustnessAndLogPolicyTest {
      *   <li>{@link SecureLog} não pode expor nenhum método público que receba {@code byte[]}.</li>
      * </ul>
      */
-    public static void testSourceCodeLogPolicyAudit() throws Exception {
+    @Test
+    void testSourceCodeLogPolicyAudit() throws Exception {
         for (Method m : SecureLog.class.getDeclaredMethods()) {
             if (Modifier.isPublic(m.getModifiers())) {
                 for (Class<?> paramType : m.getParameterTypes()) {
@@ -177,10 +184,10 @@ public final class RobustnessAndLogPolicyTest {
         }
 
         List<Path> javaFiles;
-        try (Stream<Path> walk = Files.walk(Path.of("src"))) {
+        try (Stream<Path> walk = Files.walk(Path.of("src/main/java"))) {
             javaFiles = walk.filter(p -> p.toString().endsWith(".java")).toList();
         }
-        Assert.assertTrue(!javaFiles.isEmpty(), "Deve encontrar arquivos .java em src/");
+        Assert.assertTrue(!javaFiles.isEmpty(), "Deve encontrar arquivos .java em src/main/java/");
 
         for (Path file : javaFiles) {
             String fileName = file.getFileName().toString();

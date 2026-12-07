@@ -1,0 +1,32 @@
+# Exemplo de configuração do servidor (TP4).
+# Copie este arquivo para config/server.properties (não versionado) e preencha.
+# Senhas de keystores NUNCA ficam aqui: informe via variáveis de ambiente
+# TLS_KEYSTORE_PASS (certificado TLS Let's Encrypt) e SERVER_KEYSTORE_PASS (par RSA do TP3).
+
+server.port=8443
+
+# Certificado TLS 1.3 (PKCS#12 contendo cadeia completa + chave privada Let's Encrypt)
+tls.keystore=certs/server-tls.p12
+
+# Par RSA do handshake interno do TP3 (defesa em profundidade, Decisão D1)
+tp3.signing.keystore=certs/server.p12
+
+# Client ID do aplicativo OAuth 2.0 (Google Cloud Console) usado para validar a claim aud
+google.client.id=SEU_GOOGLE_CLIENT_ID.apps.googleusercontent.com
+
+# Timeouts e janelas de validade da autenticação OIDC (em segundos)
+auth.timeout.seconds=120
+auth.max.token.age.seconds=600
+auth.clock.skew.seconds=60
+
+# Política de autorização (listas separadas por vírgula; vazio = sem restrição)
+auth.allowed.domains=
+auth.blocked.emails=
+auth.blocked.subs=
+auth.max.connections.per.user=2
+
+# Auditoria: manter false para não registrar e-mail completo nos logs
+audit.log.email=false
+
+# Modo dev (TCP puro + verificador fake) — SOMENTE em loopback e nunca como padrão
+dev.mode=false

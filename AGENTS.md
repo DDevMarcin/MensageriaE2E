@@ -1,59 +1,63 @@
-# AGENTS.md — Trabalho Prático 3: Mensageria Segura Multi-Cliente (E2E) — Java 21 puro
+# AGENTS.md — TP4: TLS 1.3 + OAuth 2.0 / OIDC (Google) sobre o sistema do TP3
 
-> Ponto de entrada para o agente. **Leia este arquivo inteiro e depois os arquivos de `docs/` na ordem indicada, antes de escrever qualquer código.**
+> Ponto de entrada para o agente. **Este arquivo substitui o `AGENTS.md` do TP3.** Leia-o inteiro e depois os arquivos de `docs/tp4/` na ordem indicada, antes de escrever qualquer código.
 
 ## 1. Contexto
 - Disciplina: Segurança da Informação — Professor: Michel Sales.
-- Objetivo: aplicação de mensageria multi-cliente com criptografia ponta-a-ponta (E2E). O **servidor é apenas relay/rendezvous** e NÃO pode decifrar mensagens entre clientes.
-- Garantias exigidas: confidencialidade, integridade, autenticidade do servidor, sigilo perfeito (forward secrecy) e anti-replay.
-- O aluno precisará **explicar o sistema ao professor** (não só demonstrar). Por isso o código deve ser simples, legível, bem comentado, e a documentação explicativa (seção 5) é parte da entrega.
+- O **TP3 já está implementado** (Java 21, mensageria E2E com X25519 + HKDF + AES-128-GCM, handshake com RSA-PSS, 43 testes, demos com `TamperProxy`). O **TP4 estende** esse sistema com duas camadas, **sem alterar o modelo E2E**:
+  1. **TLS 1.3** no canal cliente ↔ servidor (certificado X.509 do **Let's Encrypt**, hostname verificado).
+  2. **Autenticação de usuários via OAuth 2.0 / OIDC (Google)**: Authorization Code + PKCE; o servidor só aceita conexões com ID Token válido.
+- O aluno precisará **explicar** o sistema ao professor em ~10 minutos. Código claro e documentação explicativa (seção 6) fazem parte da entrega.
 
-## 2. Stack (decisão fixa)
-- **Java 21 puro**: somente o JDK 21 (módulo `java.base`, `java.security`, `javax.crypto`, `java.net`, `java.nio`). **Zero bibliotecas de terceiros** (nada de Bouncy Castle, JUnit, Lombok, Maven/Gradle com dependências).
-- Compilação com `javac` e execução com `java`, via scripts em `scripts/` (versões `.sh` e `.bat`).
-- Concorrência: sockets bloqueantes (`java.net.Socket`/`ServerSocket`) com **virtual threads** (uma por conexão).
-- Testes: sem JUnit — runner de testes próprio, mínimo, em `test/` (ver `docs/06` §9).
-- Cliente em linha de comando (CLI), sem GUI.
-- Pacote base: `securechat` (`securechat.common`, `securechat.server`, `securechat.client`, `securechat.tools`).
+## 2. Precedência de documentos
+1. `docs/tp4/*` (TP4) — **vale sobre qualquer coisa em conflito**.
+2. `docs/tp3/01..07` (TP3) e `docs/tp3/AGENTS-tp3.md` (o `AGENTS.md` antigo do TP3, com suas 12 regras de ouro) — continuam válidos como base (protocolo E2E, estruturas, testes, guia Java, estrutura de pacotes), exceto onde `docs/tp4` os sobrescreve (ex.: "Java puro / zero bibliotecas" foi **revogado**, ver §3).
 
-## 3. Ordem de leitura
-1. `docs/01-especificacao-protocolo.md` — protocolo, formatos de bytes, derivação de chaves.
-2. `docs/02-estruturas-de-dados.md` — `Session` / `SessionRegistry` (servidor) e `PeerState` / `PeerTable` (cliente).
-3. `docs/03-seguranca-testes-avaliacao.md` — logs, limites, testes obrigatórios, rubrica.
-4. `docs/06-guia-java-21.md` — **APIs do JDK a usar, armadilhas (X25519 raw, HKDF manual, GCM, PSS) e padrões de código.**
-5. `docs/07-estrutura-do-projeto.md` — estrutura de pastas/pacotes **como base flexível**, dependências entre pacotes e princípios a manter.
-6. `docs/04-tasks.md` — lista de tasks. **Execute uma por vez, em ordem.**
-7. `docs/05-documentacao-explicativa.md` — como criar e manter `EXPLICACAO_SISTEMA.txt`.
+## 3. Stack
+- Java 21 + **Maven** (com Maven Wrapper `mvnw`, para não exigir instalação global).
+- **Bibliotecas externas LIBERADAS** neste trabalho, com disciplina:
+  - Use-as para as partes **novas** do TP4 (JWT/JWKS, JSON, testes, build). Sugestões: `nimbus-jose-jwt` (assinatura JWT + JWKS), `jackson-databind` (JSON), JUnit 5 (testes). Detalhes em `docs/tp4/06-guia-tls-oidc-java.md`.
+  - **Não substitua** a criptografia E2E do TP3 (`X25519Util`, `Hkdf`, `AesGcm`, `RsaPss`, `PeerState`): ela continua só com o JDK, porque o aluno a explica linha a linha.
+  - **A validação das claims do ID Token é escrita por nós** (classe `IdTokenValidator`); a biblioteca só verifica assinatura/JWKS. Não usar verificadores "tudo-em-um" que escondam a validação que o professor avalia.
+  - Cada dependência: versão **exata** fixada no `pom.xml`, estável (nada de SNAPSHOT/beta/RC), do Maven Central, justificada em `tutoriais2/EXPLICACAO_SISTEMA.txt` (por que existe, o que faz). Mínimo de dependências.
+- Concorrência, framing e demais decisões do TP3 permanecem.
 
-## 4. Regras de ouro (nunca violar)
-1. O servidor **nunca** recebe, calcula ou armazena chaves E2E (`Z_AB`, `Key_A2B`, `Key_B2A`).
-2. Chaves privadas (`sk_*`) **nunca** saem da memória do dono, nunca são logadas.
-3. Chaves públicas X25519 trafegam como **32 bytes raw** (não X.509/DER/PEM).
-4. Nonce **nunca** se repete para a mesma chave. `seq_no` só avança.
-5. Rejeitar qualquer frame cuja tag GCM falhe ou cujo `seq_no <= seqRecv`; **atualizar `seqRecv` somente após a tag validar**.
-6. Não invente criptografia própria: somente `KeyPairGenerator/KeyAgreement ("X25519")`, `Mac ("HmacSHA256")`, `Cipher ("AES/GCM/NoPadding")`, `Signature ("RSASSA-PSS")`, `MessageDigest ("SHA-256")`, `SecureRandom`.
-7. Proibido usar `sun.*` / `jdk.internal.*`, serialização Java (`ObjectInputStream`) ou reflexão para o protocolo: o parsing é **manual**, byte a byte (`ByteBuffer`/`DataInputStream`).
-8. Validar **todo tamanho antes de alocar** (`new byte[n]`): nunca confiar em tamanho vindo da rede.
-9. Comparar segredos/bytes de autenticação com `MessageDigest.isEqual` (tempo constante).
-10. Um `Cipher` GCM **novo por operação** (nunca reutilizar a instância com o mesmo IV).
-11. Não logar: chaves, `Z`, `salt`, nonces, conteúdo de mensagens. Todo log passa por `SecureLog` (ver `docs/03`). Proibido `System.out`/`printStackTrace()` fora de `SecureLog` e do CLI.
-12. Se algo na especificação for ambíguo, siga a decisão registrada em `docs/01` (seção "Decisões de projeto"). Se surgir nova ambiguidade, **registre a decisão** em `docs/01` e em `EXPLICACAO_SISTEMA.txt` — não decida em silêncio.
+## 4. Ordem de leitura
+1. `docs/tp4/01-especificacao-protocolo.md` — protocolo novo, mensagens, validação do ID Token, decisões.
+2. `docs/tp4/02-estruturas-de-dados.md` — mudanças no código do TP3, estruturas novas, concorrência e configuração.
+3. `docs/tp4/03-seguranca-testes-avaliacao.md` — testes obrigatórios, logs, rubrica.
+4. `docs/tp4/06-guia-tls-oidc-java.md` — **TLS no JDK, Let's Encrypt, Google Cloud, bibliotecas e armadilhas.**
+5. `docs/tp4/07-estrutura-do-projeto.md` — pacotes e pastas **como base flexível**, dependências e princípios a manter.
+6. `docs/tp4/04-tasks.md` — lista de tasks. **Execute uma por vez, em ordem.**
+7. `docs/tp4/05-documentacao-explicativa.md` — como manter `tutoriais2/EXPLICACAO_SISTEMA.txt` e `tutoriais2/ROTEIRO_APRESENTACAO.txt`.
+8. Referência TP3 (consulte quando a task tocar nessas partes): `docs/tp3/AGENTS-tp3.md` (regras de ouro do TP3), `docs/tp3/01-especificacao-protocolo.md`, `docs/tp3/02-estruturas-de-dados.md`, `docs/tp3/03-seguranca-testes-avaliacao.md`, `docs/tp3/06-guia-java-21.md`, `docs/tp3/07-estrutura-do-projeto.md`.
 
-## 5. Documentação obrigatória (`EXPLICACAO_SISTEMA.txt`)
-- Na raiz do projeto deve existir `EXPLICACAO_SISTEMA.txt` explicando todo o sistema em português simples, para o aluno apresentar oralmente.
-- **Ao concluir CADA task**, antes de marcá-la como feita, atualize o `.txt` (seções afetadas + changelog no final).
-- Detalhes e estrutura obrigatória em `docs/05-documentacao-explicativa.md`.
+## 5. Regras de ouro do TP4 (além das 12 do TP3 em `docs/tp3/AGENTS-tp3.md`, que continuam valendo, exceto as que mandam usar "só o JDK"/"zero bibliotecas", ver §3)
+1. **E2E intocado.** Nada do TP4 pode ver, derivar ou armazenar chaves E2E. O servidor continua cego.
+2. **TLS 1.3 obrigatório e hostname verificado.** Em `SSLSocket` a verificação de hostname **não é automática**: configurar `endpointIdentificationAlgorithm = "HTTPS"`. Proibido `TrustManager` que aceita tudo e `HostnameVerifier` que retorna `true`. Em produção/demo o cliente usa o truststore padrão do JDK.
+3. **Nada de TP3 antes de autenticar.** Antes do `AUTH_OK` o servidor só aceita `AUTH_TOKEN`; qualquer outra coisa → fecha a conexão. Timeouts e limite de frame menores na fase pré-autenticação.
+4. **Validação completa do ID Token** conforme checklist de `docs/tp4/01` §6 (assinatura RS256 via JWKS, `iss`, `aud`, `exp`, `iat`, `nonce`, `email_verified`). `alg: none` e qualquer algoritmo ≠ RS256 → rejeitar.
+5. **Identidade = `sub`** (estável). O e-mail serve para exibição e política de domínio, nunca como chave.
+6. **Segredos:** nunca logar nem versionar `id_token`, `code`, `code_verifier`, `client_secret`, nonce, chaves privadas. `config/*.properties` reais no `.gitignore`; só `*.example` vão para o Git. O agente **não pede nem imprime** valores secretos: o aluno preenche os arquivos de configuração.
+7. **Modo dev** (TCP puro + verificador fake) só existe com flag explícita, **só em loopback**, com aviso destacado no console, nunca como padrão. Usado para regressão do TP3 e demos de contraste.
+8. **Tasks que dependem de ação humana** (domínio, certificado Let's Encrypt, Google Cloud Console): o agente prepara scripts, checklist e documentação, **para e entrega o passo-a-passo ao aluno**; nunca inventa client_id, domínio ou credenciais.
+9. **Regressão:** os 43 testes do TP3 (ou mais) continuam passando ao fim de cada task.
+10. Ambiguidade nova → registrar a decisão em `docs/tp4/01` §10 **e** em `tutoriais2/EXPLICACAO_SISTEMA.txt` (não decidir em silêncio).
 
-## 6. Fluxo de trabalho por task
-1. **Sempre que iniciar uma nova task, analise o sistema (código existente, testes e documentação) e procure por erros e inconsistências** antes de avançar.
-2. Leia a task em `docs/04-tasks.md` e seus critérios de aceitação.
-3. Implemente apenas o escopo da task.
-4. Escreva/rode os testes da task (`scripts/test`). Tudo precisa compilar sem warnings relevantes (`javac -Xlint:all`).
-5. Atualize `EXPLICACAO_SISTEMA.txt`.
-6. Marque a task com `[x]` em `docs/04-tasks.md` e resuma em 3–5 linhas o que foi feito e como o aluno pode demonstrar.
-7. Só então passe para a próxima.
+## 6. Documentação obrigatória
+- Em `tutoriais2/` devem existir e ser mantidos (mantendo `tutoriais1/` separado para o TP3): **`tutoriais2/EXPLICACAO_SISTEMA.txt`** (estudo completo, herdado do TP3: atualizar, não recriar) e **`tutoriais2/ROTEIRO_APRESENTACAO.txt`** (roteiro de ~10 minutos, linguagem simples).
+- **Ao concluir CADA task**, antes de marcá-la como feita, atualize os dois (seções afetadas + changelog).
+- Estrutura e regras em `docs/tp4/05-documentacao-explicativa.md`.
 
-## 7. Estrutura de pastas e pacotes
-A estrutura está em `docs/07-estrutura-do-projeto.md` e é uma **base de referência, não uma regra absoluta**: pode ser adaptada quando fizer sentido, respeitando os princípios da seção 4 daquele documento (principalmente: derivação de chaves E2E só no cliente, dependências em um único sentido, criptografia isolada, logs via `SecureLog`). Toda mudança estrutural deve ser refletida no MAPA DO CÓDIGO de `EXPLICACAO_SISTEMA.txt` na mesma task.
+## 7. Fluxo de trabalho por task
+1. Leia a task em `docs/tp4/04-tasks.md` e os critérios de aceite.
+2. Implemente apenas o escopo da task.
+3. Rode `./mvnw -q test` (e `-Xlint` ligado no compilador). Tudo verde, incluindo a regressão do TP3.
+4. Atualize `tutoriais2/EXPLICACAO_SISTEMA.txt` e `tutoriais2/ROTEIRO_APRESENTACAO.txt` (ver `docs/tp4/05`).
+5. Marque `[x]` na task e resuma em 3–5 linhas o que foi feito e **como o aluno demonstra**.
+6. Sugira ao aluno o commit (ex.: `T05 concluída`) e só então avance.
 
-Resumo mínimo: `src/securechat/{common,server,client,tools}`, `test/securechat`, `scripts/`, `certs/`, `docs/`.
+## 8. Estrutura de pastas e pacotes
+Está em `docs/tp4/07-estrutura-do-projeto.md` e é uma **base de referência, não uma regra absoluta**: pode ser adaptada quando fizer sentido, respeitando os princípios da seção 4 daquele documento (principalmente: E2E e derivação de chaves fora de `tls`/`auth`/`server`, dependências em um único sentido, `IdTokenValidator` independente de rede, TLS centralizado em `TlsContexts`, logs via `SecureLog`). Toda mudança estrutural deve ser refletida no MAPA DO CÓDIGO de `tutoriais2/EXPLICACAO_SISTEMA.txt` na mesma task.
+
+Resumo mínimo: layout Maven (`src/main/java/securechat/{common,tls,auth,server,client,tools}`, `src/test/java/securechat`), `config/`, `certs/`, `scripts/`, `tutoriais1/`, `tutoriais2/`, `docs/tp3/` e `docs/tp4/`.

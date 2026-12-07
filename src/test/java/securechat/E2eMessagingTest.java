@@ -1,5 +1,7 @@
 package securechat;
 
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import securechat.client.Cli;
 import securechat.client.Client;
 import securechat.client.PeerState;
@@ -10,6 +12,7 @@ import securechat.common.ClientId;
 import securechat.common.Constants;
 import securechat.common.Messages;
 import securechat.common.ProtocolException;
+import securechat.common.SecureLog;
 import securechat.server.Server;
 
 import java.io.ByteArrayInputStream;
@@ -29,8 +32,9 @@ import java.util.concurrent.TimeUnit;
  */
 public final class E2eMessagingTest {
 
-    private E2eMessagingTest() {
-        // Classe de testes não instanciável.
+    @BeforeAll
+    static void silenceLogs() {
+        SecureLog.setSilent(true);
     }
 
     private record ReceivedMsg(ClientId from, String text) {}
@@ -41,7 +45,8 @@ public final class E2eMessagingTest {
      * (A->B e B->A), aprendendo e validando {@code IV_base_recv} (Decisão D3) e incrementando
      * {@code seqSend}/{@code seqRecv}.
      */
-    public static void testBidirectionalE2eMessagingAndCli() throws Exception {
+    @Test
+    void testBidirectionalE2eMessagingAndCli() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(
@@ -112,7 +117,8 @@ public final class E2eMessagingTest {
      * cliente com {@link ProtocolException}, sem enviar ao servidor e sem incrementar
      * {@code seqSend}. Mensagem com exatamente 4096 bytes é aceita.
      */
-    public static void testMaxPlaintextLimitEnforcedOnClient() throws Exception {
+    @Test
+    void testMaxPlaintextLimitEnforcedOnClient() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(
@@ -159,7 +165,8 @@ public final class E2eMessagingTest {
      * que não está conectado no servidor, o servidor responde com {@code CONTROL(ERROR)}
      * ({@link Constants#ERR_UNKNOWN_RECIPIENT}) e o remetente recebe e exibe o erro.
      */
-    public static void testUnknownRecipientReturnsControlErrorToSender() throws Exception {
+    @Test
+    void testUnknownRecipientReturnsControlErrorToSender() throws Exception {
         CertUtil.ServerIdentity serverId = CertUtil.loadServerIdentity(
                 Path.of(Constants.DEFAULT_KEYSTORE_PATH), CertUtil.resolveKeystorePassword());
         X509Certificate pinnedCert = CertUtil.loadPinnedCertificate(
@@ -202,7 +209,8 @@ public final class E2eMessagingTest {
      * {@code IV_base} diferente daquele aprendido no 1º frame válido, o destinatário
      * rejeita o frame e não avança {@code seqRecv}.
      */
-    public static void testIvBaseRecvChangedMidSessionRejected() throws Exception {
+    @Test
+    void testIvBaseRecvChangedMidSessionRejected() throws Exception {
         ClientId idA = ClientId.random();
         ClientId idB = ClientId.random();
         var kpA = securechat.common.X25519Util.generateKeyPair();
