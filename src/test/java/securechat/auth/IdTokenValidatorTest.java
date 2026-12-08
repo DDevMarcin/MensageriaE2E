@@ -120,10 +120,11 @@ public final class IdTokenValidatorTest {
 
     @Test
     void testTamperedSignatureAlgNoneHs256ConfusionMissingAndUnknownKidRejected() throws Exception {
-        // Assinatura adulterada
+        // Assinatura adulterada (altera caractere no meio da assinatura, evitando bits de padding do base64url)
         String valid = signRs256(rsaKey1, "kid-1", baseClaims().build());
-        char last = valid.charAt(valid.length() - 1);
-        String tampered = valid.substring(0, valid.length() - 1) + (last == 'A' ? 'B' : 'A');
+        int idx = valid.length() - 10;
+        char c = valid.charAt(idx);
+        String tampered = valid.substring(0, idx) + (c == 'A' ? 'B' : 'A') + valid.substring(idx + 1);
         expectAuthFailure(validator, tampered, NONCE, Constants.AUTH_FAIL_TOKEN_INVALID, AuthFailureReason.INVALID_SIGNATURE);
 
         // alg: none (PlainJWT)

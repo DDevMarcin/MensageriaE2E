@@ -36,10 +36,22 @@ Meta de tempo: ~7 minutos de fala + ~3 minutos de demonstração ao vivo.
     comprova ao vivo `TLSv1.3`, `TLS_AES_128_GCM_SHA256` e a cadeia Let's Encrypt.
 
 --------------------------------------------------------------------------------
-3. LOGIN COM GOOGLE: PKCE, ID TOKEN E NONCE (~2 min)  [a detalhar na task T06]
+3. LOGIN COM GOOGLE: PKCE, ID TOKEN E NONCE (~2 min)  [T06 concluída]
 --------------------------------------------------------------------------------
-- [T06] Explicar Authorization Code + PKCE em cliente Desktop, receptor loopback
-  127.0.0.1 e o papel do nonce gerado pelo servidor.
+- Fluxo em 3 frases (`securechat.auth.client`):
+  1) Ao conectar em TLS 1.3, o servidor gera um `nonce_srv` aleatório de 32 B e
+     envia `AUTH_CHALLENGE` — esse `nonce` vai dentro do login Google e prende o
+     ID Token exclusivamente àquela conexão.
+  2) O cliente (`OidcLogin`) gera um par **PKCE S256** (`Pkce`), sobe um receptor
+     HTTP efêmero somente em `127.0.0.1` (`LoopbackReceiver`) e abre o navegador
+     direto no Google; o usuário autentica lá e o Google devolve `code` + `state`
+     no loopback (conferido em tempo constante contra CSRF).
+  3) O cliente (`TokenExchange`) troca `code` + `code_verifier` pelo `id_token`
+     no `/token` do Google, faz a validação parcial (`iss`, `aud`, `exp`, `nonce`)
+     e envia **somente o `id_token`** ao nosso servidor (que nunca vê senha,
+     `code`, `code_verifier` nem `GOOGLE_CLIENT_SECRET`).
+- Validação real já testada com `./scripts/test-oidc-login.sh` contra o Google real
+  + `GoogleIdTokenVerifier` (RS256/JWKS).
 
 --------------------------------------------------------------------------------
 4. O QUE O SERVIDOR CONFERE NO TOKEN (~1 min)  [T04 e T05 concluídas]
@@ -71,10 +83,11 @@ Meta de tempo: ~7 minutos de fala + ~3 minutos de demonstração ao vivo.
 --------------------------------------------------------------------------------
 6. DEMONSTRAÇÃO AO VIVO (~3 min)  [a detalhar na task T08]
 --------------------------------------------------------------------------------
-- Baseline já funcionando (T00–T05):
-  * Suíte JUnit 5 (`./mvnw test` ou `scripts/test.bat`): 74 testes verdes (43 de
+- Baseline já funcionando (T00–T06):
+  * Suíte JUnit 5 (`./mvnw test` ou `scripts/test.bat`): 79 testes verdes (43 de
     regressão TP3 + 11 de config/logs + 5 de TLS 1.3 + 8 de pré-auth/estados +
-    7 de validação real do ID Token/JWKS com Nimbus sem rede externa).
+    7 de validação real do ID Token/JWKS + 5 de OIDC/PKCE cliente offline).
+  * Validação real Google OIDC + JWKS: `./scripts/test-oidc-login.sh`.
   * Inspeção TLS real com Let's Encrypt (`./scripts/check-tls.sh marciosegjunior.duckdns.org 8443`
     passa no `cacerts` padrão; `./scripts/check-tls.sh 127.0.0.1 8443` falha por hostname).
   * Demos do TP3 via `target/securechat-all.jar` (`scripts/demo-all.bat`): E2E,
@@ -102,3 +115,5 @@ CHANGELOG DO ROTEIRO
   (`ConnectionState`), `AuthMessages` e `AuthHandler`.
 - [TP4-T05] Detalhada seção 4 (5 blocos de validação em `IdTokenValidator` + JWKS em
   `GoogleIdTokenVerifier`) e atualizada suíte para 74 testes verdes.
+- [TP4-T06] Detalhada seção 3 (fluxo OIDC Desktop com PKCE S256, `LoopbackReceiver`
+  em `127.0.0.1`, `nonce_srv` e `test-oidc-login.sh`) e suíte para 79 testes verdes.

@@ -32,7 +32,7 @@
   - `IdTokenValidator` (checklist de `docs/tp4/01` §6), `GoogleIdTokenVerifier` com Nimbus (JWKS via `jwks_uri` da descoberta, cache/rotação), `Clock` injetável, `AuthException` com código grosseiro + motivo interno.
   - *Aceite:* testes 5–10 de `docs/tp4/03` (todos os casos válidos/inválidos com JWKS falso, sem rede), incluindo `alg none`, confusão HS256 e `kid` desconhecido.
 
-- [ ] **T06 — Login OIDC no cliente [AÇÃO DO ALUNO para testar com Google real]**
+- [x] **T06 — Login OIDC no cliente [AÇÃO DO ALUNO para testar com Google real]**
   - `auth.client`: `OidcDiscovery`, `Pkce`, `LoopbackReceiver` (127.0.0.1, porta aleatória, `state`, timeout), `TokenExchange`, `OidcLogin` (usa `nonce_srv` do desafio). Validação parcial no cliente (`iss`, `aud`, `exp`, `nonce`).
   - Guia para o aluno criar o projeto/credencial no Google Cloud (`docs/tp4/06` §4) e preencher `client.properties` + `GOOGLE_CLIENT_SECRET`. **Parar e pedir** isso antes do teste real.
   - *Aceite:* testes 14 (vetor RFC 7636, `state` divergente, `error=`, bind só em loopback); login real funciona e o cliente obtém `id_token` válido (aluno confirma).

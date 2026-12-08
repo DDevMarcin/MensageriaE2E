@@ -182,6 +182,35 @@ Teste negativo com `./scripts/check-tls.sh 127.0.0.1 8443`: rejeitado pelo clien
 
 ---
 
+## TP4 — Login OAuth 2.0 / OIDC com Google (Task 06)
+
+O cliente utiliza o fluxo **Authorization Code + PKCE (`S256`)** com receptor HTTP efêmero exclusivo em loopback (`http://127.0.0.1:<porta>/callback`), obtendo um **ID Token** vinculado ao `nonce_srv` da conexão.
+
+### 1. Criar credencial no Google Cloud Console (gratuito, feito 1 vez)
+1. Acesse https://console.cloud.google.com e crie um projeto novo (ex.: `SecureChat-TP4`).
+2. Abra **Google Auth Platform** (ou **APIs & Services → OAuth consent screen**) → **Get Started**:
+   * **App name:** `SecureChat TP4` e informe seu e-mail de suporte/contato.
+   * **Audience:** selecione **External** (permanece em modo **Testing**, sem exigir verificação).
+   * Na aba **Audience → Test users**, clique em **Add users** e adicione as contas Google que serão usadas na demonstração.
+3. Abra **Clients** (ou **Credentials → Create Credentials → OAuth client ID**):
+   * **Application type:** **Desktop app** (já permite `http://127.0.0.1:<porta>` automaticamente).
+   * Copie o **Client ID** e o **Client Secret** gerados.
+
+### 2. Configurar localmente (sem versionar segredos)
+* Coloque o mesmo `google.client.id=<SEU_CLIENT_ID>` em `config/server.properties` e `config/client.properties`.
+* Exporte o segredo do cliente **apenas via variável de ambiente** (`GOOGLE_CLIENT_SECRET`):
+  ```bash
+  export GOOGLE_CLIENT_SECRET='<seu-client-secret>'
+  ```
+
+### 3. Validar o login real no navegador
+```bash
+./scripts/test-oidc-login.sh
+```
+O comando abre o login Google no navegador, captura o `code` em `127.0.0.1`, troca pelo `id_token` via PKCE e já valida o token no `GoogleIdTokenVerifier` (RS256/JWKS), exibindo apenas `displayName`, `sub_fp` e `dominio` (sem jamais imprimir o token).
+
+---
+
 ## Documentação Complementar
 
 - [EXPLICACAO_SISTEMA.txt](EXPLICACAO_SISTEMA.txt) — Detalhamento do protocolo binário, derivação de chaves, decisões de projeto (D1–D7), mapa do código e perguntas frequentes.

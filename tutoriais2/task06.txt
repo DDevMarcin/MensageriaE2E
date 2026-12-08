@@ -1,0 +1,85 @@
+================================================================================
+TASK 06 — Login OIDC no Cliente (Authorization Code + PKCE S256 — TP4)
+================================================================================
+Objetivo da task: implementar no cliente o fluxo completo OAuth 2.0 / OIDC
+Authorization Code + PKCE (`S256`) com descoberta automática (`openid-configuration`),
+receptor HTTP efêmero exclusivo em loopback (`127.0.0.1`), troca do `code` por
+`id_token`, validação parcial no cliente (`iss`, `aud`, `exp`, `nonce`) e validação
+real com o Google no navegador.
+Diagrama de sequência: `tutoriais2/diagramas/task06.md`.
+
+--------------------------------------------------------------------------------
+0. EXPLICAÇÃO DIRETA DE CADA CLASSE
+--------------------------------------------------------------------------------
+Pacote `securechat.auth.client`:
+- `OidcDiscovery`: consulta `/.well-known/openid-configuration` do Google e extrai
+  `issuer`, `authorization_endpoint`, `token_endpoint` e `jwks_uri` sem URLs fixas.
+- `Pkce`: gera `code_verifier` (32 B aleatórios em base64url sem padding), calcula
+  `code_challenge = BASE64URL(SHA-256(code_verifier))` (`S256`, validado contra o
+  vetor oficial RFC 7636 Apêndice B) e gera `state` aleatório contra CSRF.
+- `LoopbackReceiver`: sobe um `HttpServer` exclusivamente em `127.0.0.1` (porta 0
+  aleatória), recebe 1 requisição `/callback`, confere `state` em tempo constante,
+  trata `error=`, exibe página de conclusão e encerra o socket sob timeout.
+- `TokenExchange`: envia `POST application/x-www-form-urlencoded` ao `token_endpoint`
+  trocando `code` + `code_verifier` + `client_id` + `client_secret` + `redirect_uri`
+  pelo `id_token`, sem jamais logar segredos nem o corpo de erro completo.
+- `OidcLogin`: orquestra descoberta, PKCE, `LoopbackReceiver`, abertura do navegador
+  (`Desktop.browse` ou fallback imprimindo a URL), `TokenExchange` e a validação
+  parcial no cliente (`iss`, `aud`, `exp`, `nonce`) vinculada ao `nonce_srv`.
+
+Pacote `securechat.tools` + scripts:
+- `OidcLoginCheck` + `scripts/test-oidc-login.{sh,bat}`: ferramenta prática que
+  executa o login Google real e valida o `id_token` imediatamente com o
+  `GoogleIdTokenVerifier` (RS256/JWKS da T05), imprimindo apenas `displayName`,
+  `sub_fp` e `dominio` (sem jamais imprimir o token).
+
+--------------------------------------------------------------------------------
+1. ONDE A TASK 06 ENTRA NA SEQUÊNCIA DO SISTEMA TP4
+--------------------------------------------------------------------------------
+  [Logo após o cliente receber 0x10 AUTH_CHALLENGE(nonce_srv) do servidor]
+    OidcLogin.authenticate(base64url(nonce_srv))
+      1. OidcDiscovery.fetch(google) -> authorization_endpoint, token_endpoint, issuer
+      2. Pkce.generate() -> code_verifier (só memória) + code_challenge (S256) + state
+      3. LoopbackReceiver() -> bind exclusivo 127.0.0.1:<porta_aleatoria>/callback
+      4. Abre navegador em /authorize com scope="openid email profile", state, nonce, code_challenge
+      5. Google redireciona para http://127.0.0.1:<porta>/callback?code=...&state=...
+      6. LoopbackReceiver valida state (tempo constante), devolve code e encerra HttpServer
+      7. TokenExchange envia POST /token (code + code_verifier + client_id + client_secret)
+      8. OidcLogin aplica validação parcial no cliente (iss, aud, exp, nonce)
+      9. Retorna id_token pronto para envio ao servidor em 0x11 AUTH_TOKEN (integração na T07)
+
+--------------------------------------------------------------------------------
+2. ARQUIVOS CRIADOS / ALTERADOS NA TASK 06 (6 CLASSES NOVAS + SCRIPTS)
+--------------------------------------------------------------------------------
+1. `src/main/java/securechat/auth/client/OidcDiscovery.java` (~80 linhas)
+2. `src/main/java/securechat/auth/client/Pkce.java` (~65 linhas)
+3. `src/main/java/securechat/auth/client/LoopbackReceiver.java` (~165 linhas)
+4. `src/main/java/securechat/auth/client/TokenExchange.java` (~95 linhas)
+5. `src/main/java/securechat/auth/client/OidcLogin.java` (~180 linhas)
+6. `src/main/java/securechat/tools/OidcLoginCheck.java` (~60 linhas)
+7. `scripts/test-oidc-login.sh`, `scripts/test-oidc-login.bat` e guia no `README.md`.
+
+--------------------------------------------------------------------------------
+3. TESTES CRIADOS E VALIDAÇÃO REAL (5 NOVOS TESTES -> 79 TOTAL VERDES)
+--------------------------------------------------------------------------------
+- `src/test/java/securechat/auth/client/OidcClientTest.java` (teste obrigatório 14,
+  100% offline):
+  1. Vetor oficial RFC 7636 Apêndice B (`code_challenge` S256) + geração e `toString()` redigido.
+  2. `LoopbackReceiver` faz bind exclusivo em loopback (`127.0.0.1`) e captura `code` válido.
+  3. `LoopbackReceiver` rejeita `state` divergente (CSRF) e callback com `error=access_denied`.
+  4. Fluxo ponta a ponta `OidcLogin` contra IdP HTTP falso em loopback (valida PKCE S256,
+     `nonce` e verifica o `id_token` emitido no `GoogleIdTokenVerifier` da T05).
+  5. Validação parcial no cliente rejeita `iss`, `aud`, `nonce` inválidos e `exp` vencido.
+- **Validação real com Google (confirmada pelo aluno em `./scripts/test-oidc-login.sh`):**
+  * Login no navegador concluído via callback em `127.0.0.1`, troca PKCE bem-sucedida
+    e validação RS256/JWKS oficial do Google aprovada (`sub_fp=a325d6b27047f9ab`, `dominio=gmail.com`).
+
+--------------------------------------------------------------------------------
+4. COMO MOSTRAR AO PROFESSOR
+--------------------------------------------------------------------------------
+- Testes offline (RFC 7636 + loopback + IdP falso): `./mvnw -o -Dtest=OidcClientTest test`
+- Teste real no navegador com Google + validação JWKS:
+  `export GOOGLE_CLIENT_SECRET='<secret>' && ./scripts/test-oidc-login.sh`
+- Mostrar `Pkce.java` (S256) e `LoopbackReceiver.java` (`InetAddress.getLoopbackAddress()`
+  + comparação de `state` em tempo constante), explicando que o servidor nunca vê
+  `code`, `code_verifier` nem `GOOGLE_CLIENT_SECRET` — recebe apenas o `id_token`.

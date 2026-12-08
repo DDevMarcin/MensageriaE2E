@@ -60,8 +60,16 @@ relay cego. O TP4 adiciona duas camadas externas SEM alterar o E2E:
 - Claims OIDC validadas: `iss` (emissor Google), `aud`/`azp` (nosso `client_id`),
   `exp`/`iat` (validade + `MAX_TOKEN_AGE` 600 s + `clockSkew` 60 s), `nonce`
   (desafio da conexão), `sub` (identidade estável) e `email_verified` (booleano).
-- [T06+] PKCE (`code_verifier`/`code_challenge`), `state` e receptor loopback OIDC
-  serão detalhados na próxima task.
+- PKCE (`S256`, RFC 7636): o cliente gera `code_verifier` aleatório (32 B em
+  base64url) e envia apenas `code_challenge = BASE64URL(SHA-256(code_verifier))`
+  na URL do navegador; na troca em `/token`, envia o `code_verifier` original para
+  provar que quem recebeu o `code` é quem iniciou o login (essencial em cliente público).
+- `state` (anti-CSRF): valor aleatório enviado ao `/authorize` e conferido em tempo
+  constante no retorno `/callback` em `127.0.0.1` para barrar callbacks forjados.
+- Receptor loopback (`LoopbackReceiver`): `HttpServer` efêmero ligado somente a
+  `127.0.0.1` (porta aleatória `0`), que atende uma única requisição `/callback` e fecha.
+- Cliente público (app Desktop): não consegue guardar um segredo distribuído em
+  binário/máquina do usuário; por isso PKCE é quem garante a segurança da troca do `code`.
 
 --------------------------------------------------------------------------------
 3. SEQUÊNCIA GERAL DO TP4 (RESUMO)
@@ -70,11 +78,11 @@ relay cego. O TP4 adiciona duas camadas externas SEM alterar o E2E:
   2. [T02/T03 OK] Cliente abre TLS 1.3 (`TlsContexts` + `TransportFactory`, hostname "HTTPS")
                validando certificado real Let's Encrypt no `cacerts` padrão do JDK
                -> `SecureLog.tlsEstablished(SSLSession)`.
-  3. [T04/T05 OK / T06..07] Servidor envia `0x10 AUTH_CHALLENGE(nonce_srv)` (`CHALLENGED`) ->
-               Cliente envia `0x11 AUTH_TOKEN(id_token)` -> `GoogleIdTokenVerifier` +
-               `IdTokenValidator` validam assinatura RS256 (JWKS) + 10 claims ->
-               `0x12 AUTH_OK` com `client_id` gerado pelo servidor (`AUTHENTICATED`) ou
-               `0x13 AUTH_FAIL` + fecha (`CLOSED`). [T06: login Google PKCE no cliente]
+  3. [T04..T06 OK / T07 integração] Servidor envia `0x10 AUTH_CHALLENGE(nonce_srv)` (`CHALLENGED`) ->
+               Cliente faz login Google (`OidcLogin` + PKCE S256 + `LoopbackReceiver`) e envia
+               `0x11 AUTH_TOKEN(id_token)` -> `GoogleIdTokenVerifier` + `IdTokenValidator`
+               validam assinatura RS256 (JWKS) + 10 claims -> `0x12 AUTH_OK` com `client_id`
+               gerado pelo servidor (`AUTHENTICATED`) ou `0x13 AUTH_FAIL` + fecha (`CLOSED`).
   4. [T07]    Só após `AUTH_OK` começa o handshake do TP3 (`0x01 HELLO` ...) e o E2E.
 
 --------------------------------------------------------------------------------
@@ -114,6 +122,9 @@ do Java 21 (`record`, `SSLSession`) quando economizam código.
     independente de rede (`JwkSource` + `Clock` injetáveis).
   * `GoogleIdTokenVerifier.java` (`securechat.auth.server`) — descoberta de `jwks_uri`,
     cache com TTL (1 h) e recarga sob rotação de `kid` com cooldown (30 s).
+- Login OIDC no cliente (T06 — detalhes em `tutoriais2/task06.txt`):
+  * `OidcDiscovery`, `Pkce`, `LoopbackReceiver`, `TokenExchange`, `OidcLogin` (`securechat.auth.client`).
+  * `OidcLoginCheck` (`securechat.tools`) + `scripts/test-oidc-login.{sh,bat}` (teste real Google + JWKS).
 
 --------------------------------------------------------------------------------
 5. BIBLIOTECAS EXTERNAS E PLUGINS MAVEN (`pom.xml`)
@@ -133,9 +144,11 @@ do Java 21 (`record`, `SSLSession`) quando economizam código.
 6. TESTES E DEMOS DO TP4 (ATUALIZADO A CADA TASK)
 --------------------------------------------------------------------------------
 - Executar toda a suíte: `.\mvnw.cmd test` (Windows) ou `./mvnw test` (Linux/macOS).
-- Status atual: **74 testes verdes** (43 regressão TP3 + 7 `AuthConfigTest` +
+- Status atual: **79 testes verdes** (43 regressão TP3 + 7 `AuthConfigTest` +
   4 `SecureLogTp4Test` + 5 `TlsTransportTest` + 3 `AuthMessagesTest` +
-  5 `AuthHandlerStateTest` + 7 `IdTokenValidatorTest`).
+  5 `AuthHandlerStateTest` + 7 `IdTokenValidatorTest` + 5 `OidcClientTest`).
+- Teste real de login Google OIDC + validação RS256/JWKS: `./scripts/test-oidc-login.sh`
+  (validado com conta real Google: `sub_fp=a325d6b27047f9ab`, `dominio=gmail.com`).
 - Gerar cert TLS de teste local (`SAN=dns:localhost`): `scripts/gen-dev-tls-cert.bat` (ou `.sh`).
 - Empacotar cert real Let's Encrypt: `scripts/tls-pack-letsencrypt.sh <fullchain.pem> <privkey.pem>`.
 - Inspecionar TLS 1.3 real (truststore padrão do JDK):
@@ -172,8 +185,12 @@ do Java 21 (`record`, `SSLSession`) quando economizam código.
      `aud` prova que o token é para o nosso app; `nonce` (tempo constante) prende o
      token àquela conexão; `sub` é a identidade imutável; `email_verified` booleano
      evita confiar em e-mail não confirmado.
-- [T06..T11] As demais perguntas (PKCE, integração final, servidor cego) serão
-  preenchidas nas próximas tasks.
+- [T06] Por que usar PKCE em app Desktop, e o servidor do chat recebe o `client_secret` ou `code`?
+  R: App Desktop é um cliente público (não mantém segredo confidencial no binário); o
+     PKCE (`S256`) garante que um `code` interceptado não pode ser trocado sem o
+     `code_verifier` efêmero. O servidor do chat NUNCA vê senha, `code`, `code_verifier`
+     nem `GOOGLE_CLIENT_SECRET`: recebe apenas o `id_token` assinado pelo Google.
+- [T07..T11] Integração final, política e servidor cego serão fechados nas próximas tasks.
 
 --------------------------------------------------------------------------------
 9. CHANGELOG TP4
@@ -194,3 +211,6 @@ do Java 21 (`record`, `SSLSession`) quando economizam código.
 - [T05] Validador real de ID Token (`IdTokenValidator`) + `GoogleIdTokenVerifier`
   (descoberta `jwks_uri`, cache 1 h, rotação com cooldown 30 s) com Nimbus 10.11 e
   Jackson 2.18.12; 74 testes verdes (`tutoriais2/task05.txt`).
+- [T06] Fluxo cliente OIDC (`OidcDiscovery`, `Pkce`, `LoopbackReceiver`, `TokenExchange`,
+  `OidcLogin`, `OidcLoginCheck` + `scripts/test-oidc-login`), 79 testes verdes e login
+  real com Google validado em `GoogleIdTokenVerifier` (`tutoriais2/task06.txt`).
