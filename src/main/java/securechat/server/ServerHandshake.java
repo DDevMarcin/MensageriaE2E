@@ -11,6 +11,7 @@ import securechat.common.ProtocolException;
 import securechat.common.RsaPss;
 import securechat.common.SecureLog;
 import securechat.common.X25519Util;
+import securechat.common.log.AuthFailureReason;
 
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -92,6 +93,20 @@ public final class ServerHandshake {
             DataOutputStream out,
             CertUtil.ServerIdentity serverIdentity,
             int timeoutMs) throws ProtocolException, IOException {
+        return perform(socket, in, out, serverIdentity, timeoutMs, null);
+    }
+
+    /**
+     * Executa o handshake do lado servidor exigindo, quando {@code expectedClientId != null},
+     * que o {@code client_id} enviado no {@code HELLO} seja exatamente o atribuído no {@code AUTH_OK} (D3).
+     */
+    public static Result perform(
+            Socket socket,
+            DataInputStream in,
+            DataOutputStream out,
+            CertUtil.ServerIdentity serverIdentity,
+            int timeoutMs,
+            ClientId expectedClientId) throws ProtocolException, IOException {
 
         Objects.requireNonNull(socket, "socket não pode ser nulo");
         Objects.requireNonNull(in, "in não pode ser nulo");
@@ -112,6 +127,10 @@ public final class ServerHandshake {
 
             Messages.HelloMsg hello = Messages.unpackHello(frame.payload());
             clientId = hello.clientId();
+            if (expectedClientId != null && !clientId.equals(expectedClientId)) {
+                SecureLog.authFailure(AuthFailureReason.CLIENT_ID_MISMATCH);
+                throw new ProtocolException("HELLO com client_id diferente do atribuido no AUTH_OK");
+            }
             byte[] pkC = hello.pkC();
 
             // Importa pk_C e valida que é um ponto X25519 válido

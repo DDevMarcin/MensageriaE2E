@@ -1,0 +1,80 @@
+================================================================================
+TASK 05 — Validação Real do ID Token no Servidor (Nimbus + JWKS — TP4)
+================================================================================
+Objetivo da task: implementar no servidor a validação criptográfica e de claims
+do ID Token OIDC do Google (`IdTokenValidator` independente de rede +
+`GoogleIdTokenVerifier` com descoberta de `jwks_uri`, cache e rotação de chaves),
+adicionando `nimbus-jose-jwt` e `jackson-databind` ao `pom.xml`.
+Diagrama de sequência: `tutoriais2/diagramas/task05.md`.
+
+--------------------------------------------------------------------------------
+0. EXPLICAÇÃO DIRETA DE CADA CLASSE
+--------------------------------------------------------------------------------
+- `IdTokenValidator` (`securechat.auth`): executa explicitamente os 10 passos de
+  validação do ID Token JWT (`<= 4096 B`, rejeição de `alg: none` / `HS256`,
+  exigência de `RS256` + `kid`, verificação de assinatura via Nimbus `RSASSAVerifier`,
+  `iss`, `aud`/`azp`, `exp`, `iat` + `MAX_TOKEN_AGE` + `clockSkew`, `nonce` em
+  tempo constante, `sub` e `email_verified` booleano `true`). Recebe `JwkSource`
+  e `Clock` por injeção para ser 100% testável offline.
+- `GoogleIdTokenVerifier` (`securechat.auth.server`): consulta o documento de
+  descoberta OIDC (`/.well-known/openid-configuration`), extrai `jwks_uri` com
+  Jackson, carrega as chaves públicas RSA com `JWKSet.parse(...)` do Nimbus, mantém
+  cache em memória (TTL 1 h) e recarrega automaticamente ao detectar um `kid` novo
+  respeitando cooldown mínimo (30 s) contra sobrecarga.
+
+--------------------------------------------------------------------------------
+1. ONDE A TASK 05 ENTRA NA SEQUÊNCIA DO SISTEMA TP4
+--------------------------------------------------------------------------------
+  [Dentro do AuthHandler, ao receber 0x11 AUTH_TOKEN(id_token)]
+    AuthHandler --> GoogleIdTokenVerifier.verify(idToken, expectedNonce)
+      --> IdTokenValidator.verify(idToken, expectedNonce)
+            1. Checa tamanho (<= 4096 B) e parse JWT (rejeita PlainJWT / malformado)
+            2. Exige alg == RS256 e kid presente (bloqueia HS256 / ES256)
+            3. Busca RSAPublicKey por kid (JWKS em cache ou recarga sob rotação)
+               e verifica assinatura RS256 com Nimbus RSASSAVerifier
+            4. Valida iss (Google), aud/azp (nosso client_id), exp/iat + clockSkew
+               + MAX_TOKEN_AGE (600 s), nonce (tempo constante), sub e email_verified==true
+            5. Devolve AuthenticatedUser(sub, email, name, emailDomain) ou AuthException
+
+--------------------------------------------------------------------------------
+2. CADA ARQUIVO CRIADO / ALTERADO NA TASK 05 (2 CLASSES NOVAS + pom.xml)
+--------------------------------------------------------------------------------
+1. `pom.xml` (dependências exatas do Maven Central):
+   - `com.nimbusds:nimbus-jose-jwt:10.11` (parse JWT, verificação RS256 e `JWKSet`).
+   - `com.fasterxml.jackson.core:jackson-databind:2.18.12` (JSON da descoberta OIDC).
+
+2. `src/main/java/securechat/auth/IdTokenValidator.java` (~190 linhas)
+   - Implementa `IdTokenVerifier`; recebe `expectedClientId`, `JwkSource`, `Clock`,
+     `maxTokenAgeSeconds` e `clockSkewSeconds`.
+   - Executa explicitamente os 10 passos de `docs/tp4/01` §6, lançando
+     `AuthException(failCode, reason)` em qualquer desvio.
+
+3. `src/main/java/securechat/auth/server/GoogleIdTokenVerifier.java` (~145 linhas)
+   - Implementa `IdTokenVerifier` delegando a validação ao `IdTokenValidator`.
+   - `forGoogle(clientId, maxAge, skew)` e `forDiscoveryUri(...)` (para testes
+     locais): consulta `openid-configuration` via `java.net.http.HttpClient`, extrai
+     `jwks_uri` com Jackson, faz parse via `JWKSet.parse(...)` do Nimbus e mantém
+     cache (TTL 1 h) + cooldown de recarga (30 s).
+
+--------------------------------------------------------------------------------
+3. TESTES CRIADOS NA TASK 05 (7 NOVOS TESTES -> 74 TOTAL VERDES)
+--------------------------------------------------------------------------------
+- `src/test/java/securechat/auth/IdTokenValidatorTest.java` (testes obrigatórios 5–10
+  de `docs/tp4/03` §3, 100% sem rede externa):
+  1. Token válido (`https://accounts.google.com`, `accounts.google.com` e `aud` lista com `azp`).
+  2. Assinatura adulterada, `alg: none` (`PlainJWT`), confusão `HS256` assinado com os
+     bytes da chave pública RSA como segredo HMAC, `kid` ausente e `kid` desconhecido.
+  3. `exp` vencido, `iat` no futuro, `iat` acima de `MAX_TOKEN_AGE` e tolerância `clockSkew`.
+  4. `iss` errado, `aud` errado e `aud` lista com `azp` incorreto.
+  5. `nonce` ausente e `nonce` divergente do desafio.
+  6. `email_verified` falso/ausente/string `"true"`, `sub` vazio, malformado e > 4096 B.
+  7. `GoogleIdTokenVerifier` contra HTTP loopback local: descoberta de `jwks_uri`, cache
+     (1 hit para 2 verificações) e recarga automática sob rotação para `kid-2`.
+
+--------------------------------------------------------------------------------
+4. COMO MOSTRAR AO PROFESSOR
+--------------------------------------------------------------------------------
+- Rodar: `./mvnw -Dtest=IdTokenValidatorTest test`
+- Mostrar `IdTokenValidator.java` (os 10 passos numerados: `JWSAlgorithm.RS256` fixo,
+  `Bytes.constantTimeEquals` no `nonce`, `email_verified instanceof Boolean` e `Clock`
+  injetável) e `GoogleIdTokenVerifier.java` (descoberta + cache + rotação de `kid`).

@@ -42,10 +42,21 @@ Meta de tempo: ~7 minutos de fala + ~3 minutos de demonstração ao vivo.
   127.0.0.1 e o papel do nonce gerado pelo servidor.
 
 --------------------------------------------------------------------------------
-4. O QUE O SERVIDOR CONFERE NO TOKEN (~1 min)  [a detalhar nas tasks T04–T05]
+4. O QUE O SERVIDOR CONFERE NO TOKEN (~1 min)  [T04 e T05 concluídas]
 --------------------------------------------------------------------------------
-- [T04/T05] Os 5 pontos principais no IdTokenValidator: assinatura RS256 via JWKS,
-  iss/aud, exp/iat, nonce da conexão e email_verified + sub.
+- Mostrar `IdTokenValidator.java` (10 passos explícitos, sem caixa-preta):
+  1) Cabeçalho e assinatura: fixa `RS256` (rejeita `alg: none` e confusão `HS256`
+     com a chave pública RSA), exige `kid` e valida a assinatura com a chave RSA
+     obtida do JWKS do Google (`GoogleIdTokenVerifier`, cache 1 h + rotação 30 s).
+  2) `iss` e `aud`/`azp`: garante que foi o Google quem emitiu e que o token foi
+     feito para o **nosso** `client_id`.
+  3) `exp` e `iat`: bloqueia token expirado, no futuro ou com idade > `MAX_TOKEN_AGE`
+     (600 s), respeitando tolerância de relógio (60 s).
+  4) `nonce`: compara em tempo constante com o `nonce_srv` gerado naquela conexão
+     (um token roubado não funciona em outra sessão).
+  5) `sub` e `email_verified`: exige `sub` estável e `email_verified == true` booleano.
+- Destaque da máquina de estados (`ConnectionState` + `AuthHandler`): antes do `AUTH_OK`,
+  qualquer `HELLO` do TP3 fecha a conexão e o `client_id` é atribuído pelo servidor.
 
 --------------------------------------------------------------------------------
 5. INTEGRAÇÃO COM O TP3 E SERVIDOR CEGO (~1,5 min)  [a detalhar na task T07]
@@ -60,10 +71,10 @@ Meta de tempo: ~7 minutos de fala + ~3 minutos de demonstração ao vivo.
 --------------------------------------------------------------------------------
 6. DEMONSTRAÇÃO AO VIVO (~3 min)  [a detalhar na task T08]
 --------------------------------------------------------------------------------
-- Baseline já funcionando (T00–T03):
-  * Suíte JUnit 5 (`./mvnw test` ou `scripts/test.bat`): 59 testes verdes (43 de
-    regressão TP3 + 11 de config/logs + 5 de TLS 1.3: negociação, recusa de TLS 1.2,
-    hostname errado, cert não confiável e `TlsInspector`).
+- Baseline já funcionando (T00–T05):
+  * Suíte JUnit 5 (`./mvnw test` ou `scripts/test.bat`): 74 testes verdes (43 de
+    regressão TP3 + 11 de config/logs + 5 de TLS 1.3 + 8 de pré-auth/estados +
+    7 de validação real do ID Token/JWKS com Nimbus sem rede externa).
   * Inspeção TLS real com Let's Encrypt (`./scripts/check-tls.sh marciosegjunior.duckdns.org 8443`
     passa no `cacerts` padrão; `./scripts/check-tls.sh 127.0.0.1 8443` falha por hostname).
   * Demos do TP3 via `target/securechat-all.jar` (`scripts/demo-all.bat`): E2E,
@@ -87,3 +98,7 @@ CHANGELOG DO ROTEIRO
   e atualizada suíte para 59 testes verdes.
 - [TP4-T03] Adicionada fala do certificado real Let's Encrypt (`marciosegjunior.duckdns.org`),
   empacotamento via `tls-pack-letsencrypt` e demo ao vivo de `check-tls` (positivo + recusa por IP).
+- [TP4-T04] Atualizada baseline para 67 testes verdes incluindo máquina de estados
+  (`ConnectionState`), `AuthMessages` e `AuthHandler`.
+- [TP4-T05] Detalhada seção 4 (5 blocos de validação em `IdTokenValidator` + JWKS em
+  `GoogleIdTokenVerifier`) e atualizada suíte para 74 testes verdes.

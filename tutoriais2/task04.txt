@@ -1,0 +1,100 @@
+================================================================================
+TASK 04 — Mensagens de Autenticação e Máquina de Estados (TP4)
+================================================================================
+Objetivo da task: implementar o protocolo binário da fase pré-autenticação OIDC
+(`0x10 AUTH_CHALLENGE`, `0x11 AUTH_TOKEN`, `0x12 AUTH_OK`, `0x13 AUTH_FAIL`), o
+limite reduzido de frame (`MAX_PREAUTH_FRAME = 4608 B`), a máquina de estados
+monotônica (`ConnectionState`), o `AuthHandler` do servidor e o verificador de
+desenvolvimento (`DevIdTokenVerifier`).
+Diagrama de sequência: `tutoriais2/diagramas/task04.md`.
+
+--------------------------------------------------------------------------------
+0. EXPLICAÇÃO DIRETA DE CADA CLASSE
+--------------------------------------------------------------------------------
+Pacote `securechat.common`:
+- `AuthMessages`: serializa e valida as 4 mensagens binárias da fase de
+  autenticação (`0x10..0x13`), conferindo comprimentos exatos (32 B no nonce,
+  <= 4096 B no ID Token, <= 255 B no nome de exibição e códigos `0x01..0x05`).
+- `Constants` e `Framing` (atualizados): adicionam os tipos `0x10..0x13`, códigos
+  de `AUTH_FAIL` e a sobrecarga `Framing.readFrame(in, MAX_PREAUTH_FRAME)` que
+  bloqueia frames > 4608 B antes de alocar memória.
+
+Pacote `securechat.auth`:
+- `AuthenticatedUser` (`record`): guarda a identidade validada do usuário (`sub`,
+  `email`, `name`, `emailDomain`) sem armazenar o ID Token bruto (Decisão D8).
+- `AuthException`: separa o código grosseiro devolvido em `AUTH_FAIL` (`0x01..0x05`)
+  do motivo técnico fechado (`AuthFailureReason`) registrado só no `SecureLog`.
+- `IdTokenVerifier` (interface): contrato de verificação de token que desacopla
+  `AuthHandler` do verificador real (Google/JWKS na T05) e do verificador dev.
+
+Pacote `securechat.server` e `securechat.auth.server`:
+- `ConnectionState` (`enum`): máquina de estados monotônica da conexão
+  (`TLS_UP -> CHALLENGED -> AUTHENTICATED -> REGISTERED -> CLOSED`), impedindo
+  saltos de etapa ou retrocessos.
+- `AuthHandler`: executa `AUTH_CHALLENGE -> AUTH_TOKEN -> AUTH_OK | AUTH_FAIL`,
+  mantém `nonce_srv` apenas em variável local (zerada em `finally`), aplica
+  timeout pré-auth, rejeita `HELLO` prematuro e gera o `client_id` no servidor (D3).
+- `DevIdTokenVerifier`: verificador local exclusivo para testes/dev no formato
+  `dev:sub:email:nome:nonce`, comparando o `nonce` em tempo constante.
+
+--------------------------------------------------------------------------------
+1. ONDE A TASK 04 ENTRA NA SEQUÊNCIA DO SISTEMA TP4
+--------------------------------------------------------------------------------
+  [Logo após o túnel TLS 1.3 subir — ANTES do handshake TP3]
+    Estado TLS_UP
+      --> AuthHandler gera nonce_srv (32B) e envia 0x10 AUTH_CHALLENGE
+    Estado CHALLENGED (timeout pré-auth + MAX_PREAUTH_FRAME = 4608 B)
+      --> Frame != AUTH_TOKEN (ex.: HELLO) -> SecureLog.authFailure(UNEXPECTED_MESSAGE) + fecha
+      --> Timeout -> envia 0x13 AUTH_FAIL(0x04 TIMEOUT) + fecha
+      --> 0x11 AUTH_TOKEN -> IdTokenVerifier.verify(token, expectedNonce)
+            * Inválido/replay -> 0x13 AUTH_FAIL(código) + SecureLog.authFailure + fecha
+            * Válido -> gera client_id (UUIDv4), envia 0x12 AUTH_OK -> AUTHENTICATED
+    Estado AUTHENTICATED
+      --> Só agora aceita 0x01 HELLO do TP3, exigindo HELLO.client_id == client_id do AUTH_OK
+    Estado REGISTERED
+      --> Fluxo E2E normal do TP3 (qualquer AUTH_TOKEN fora de hora -> fecha)
+
+--------------------------------------------------------------------------------
+2. CADA CLASSE CRIADA / ALTERADA NA TASK 04 (7 CLASSES NOVAS)
+--------------------------------------------------------------------------------
+1. `src/main/java/securechat/common/AuthMessages.java` (~145 linhas)
+   - Records `AuthChallenge`, `AuthToken` (`toString()` redigido), `AuthOk`, `AuthFail`
+     + `pack*`/`unpack*` e `encodeNonceBase64Url`.
+2. `src/main/java/securechat/auth/AuthenticatedUser.java` (~55 linhas, `record`)
+   - `sub`, `email`, `name`, `emailDomain`, `displayName()` (<= 255 B UTF-8) e `toAudit()`.
+3. `src/main/java/securechat/auth/AuthException.java` (~38 linhas)
+   - `failCode()` (`0x01..0x05`) e `reason()` (`AuthFailureReason`).
+4. `src/main/java/securechat/auth/IdTokenVerifier.java` (~18 linhas, interface)
+   - `verify(String idToken, String expectedNonce) throws AuthException`.
+5. `src/main/java/securechat/server/ConnectionState.java` (~35 linhas, `enum`)
+   - `advanceTo(ConnectionState next)`: só permite avanço sequencial ou `CLOSED`.
+6. `src/main/java/securechat/auth/server/DevIdTokenVerifier.java` (~60 linhas)
+   - Verificador local para testes/dev com comparação de `nonce` em tempo constante.
+7. `src/main/java/securechat/auth/server/AuthHandler.java` (~125 linhas)
+   - Conduz a fase pré-auth, limpa `nonce_srv` em `finally`, gera `client_id` (D3).
+8. Integrações: `Constants.java` (+constantes TP4), `Framing.java` (`readFrame(in, max)`),
+   `ServerHandshake.java` (checagem de `expectedClientId` / `CLIENT_ID_MISMATCH`),
+   `Server.java` e `ClientConnection.java` (integração com `AuthHandler` e `ConnectionState`).
+
+--------------------------------------------------------------------------------
+3. TESTES CRIADOS NA TASK 04 (8 NOVOS TESTES -> 67 TOTAL VERDES)
+--------------------------------------------------------------------------------
+- `src/test/java/securechat/common/AuthMessagesTest.java` (3 testes):
+  * Roundtrip completo de `AUTH_CHALLENGE`, `AUTH_TOKEN`, `AUTH_OK` e `AUTH_FAIL`.
+  * Entradas truncadas, excesso de tamanho, bytes sobrando e códigos inválidos -> `ProtocolException`.
+  * `Framing.readFrame(in, MAX_PREAUTH_FRAME)` barra frame > 4608 B antes de alocar.
+- `src/test/java/securechat/auth/server/AuthHandlerStateTest.java` (5 testes):
+  * Transições monotônicas de `ConnectionState` (bloqueia saltos e retrocessos).
+  * `HELLO` antes do `AUTH_OK` -> servidor fecha conexão e não registra sessão.
+  * Timeout pré-auth -> servidor responde `AUTH_FAIL(0x04 TIMEOUT)` e fecha.
+  * Replay de token de outra conexão (nonce diferente) -> `AUTH_FAIL(0x01 TOKEN_INVALID)`.
+  * `HELLO` com `client_id` divergente rejeitado; `HELLO` com `client_id` atribuído registra;
+    `AUTH_TOKEN` tardio após `REGISTERED` fecha a conexão.
+
+--------------------------------------------------------------------------------
+4. COMO MOSTRAR AO PROFESSOR
+--------------------------------------------------------------------------------
+- Rodar: `./mvnw -Dtest=AuthMessagesTest,AuthHandlerStateTest test`
+- Mostrar `ConnectionState.java` (máquina de estados monotônica) e `AuthHandler.java`
+  (gera `nonce_srv` por conexão, aplica `MAX_PREAUTH_FRAME`, bloqueia `HELLO` antes de
+  `AUTH_OK` e atribui o `client_id` no servidor).

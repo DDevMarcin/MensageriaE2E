@@ -70,7 +70,20 @@ public final class Framing {
      * @throws IOException se ocorrer falha de I/O subjacente no socket.
      */
     public static Frame readFrame(DataInputStream in) throws FramingException, IOException {
+        return readFrame(in, Constants.MAX_FRAME);
+    }
+
+    /**
+     * Lê um frame completo do stream de entrada impondo um teto customizado de tamanho
+     * (por exemplo, {@link Constants#MAX_PREAUTH_FRAME} antes do {@code AUTH_OK}),
+     * validado rigorosamente antes da alocação de memória.
+     */
+    public static Frame readFrame(DataInputStream in, int maxFrameBytes) throws FramingException, IOException {
         Objects.requireNonNull(in, "in não pode ser nulo");
+        if (maxFrameBytes < Constants.MSG_TYPE_BYTES || maxFrameBytes > Constants.MAX_FRAME) {
+            throw new IllegalArgumentException(
+                    "maxFrameBytes fora da faixa [1.." + Constants.MAX_FRAME + "]: " + maxFrameBytes);
+        }
 
         // Lê o 1º byte do tamanho separadamente para distinguir EOF limpo entre frames
         // de um truncamento no meio do cabeçalho de 4 bytes.
@@ -97,9 +110,9 @@ public final class Framing {
         if (len < Constants.MSG_TYPE_BYTES) {
             throw new FramingException("Tamanho de frame inválido (<= 0): " + len);
         }
-        if (len > Constants.MAX_FRAME) {
+        if (len > maxFrameBytes) {
             throw new FramingException(
-                    "Tamanho de frame excede MAX_FRAME (" + Constants.MAX_FRAME + "): " + len);
+                    "Tamanho de frame excede limite permitido (" + maxFrameBytes + "): " + len);
         }
 
         byte type;

@@ -1,5 +1,7 @@
 package securechat.server;
 
+import securechat.auth.AuthException;
+import securechat.auth.server.AuthHandler;
 import securechat.common.Bytes;
 import securechat.common.CertUtil;
 import securechat.common.ClientId;
@@ -41,6 +43,7 @@ public final class ClientConnection implements Runnable {
     private final Socket socket;
     private final CertUtil.ServerIdentity serverIdentity;
     private final TransportFactory transport;
+    private final AuthHandler authHandler; // null apenas em modo legado TP3 sem fase OIDC
     private final SessionRegistry registry;
     private final Semaphore clientSlots;
     private final int handshakeTimeoutMs;
@@ -49,15 +52,27 @@ public final class ClientConnection implements Runnable {
             Socket socket,
             CertUtil.ServerIdentity serverIdentity,
             TransportFactory transport,
+            AuthHandler authHandler,
             SessionRegistry registry,
             Semaphore clientSlots,
             int handshakeTimeoutMs) {
         this.socket = Objects.requireNonNull(socket, "socket não pode ser nulo");
         this.serverIdentity = Objects.requireNonNull(serverIdentity, "serverIdentity não pode ser nula");
         this.transport = Objects.requireNonNull(transport, "transport não pode ser nulo");
+        this.authHandler = authHandler;
         this.registry = Objects.requireNonNull(registry, "registry não pode ser nulo");
         this.clientSlots = Objects.requireNonNull(clientSlots, "clientSlots não pode ser nulo");
         this.handshakeTimeoutMs = handshakeTimeoutMs;
+    }
+
+    public ClientConnection(
+            Socket socket,
+            CertUtil.ServerIdentity serverIdentity,
+            TransportFactory transport,
+            SessionRegistry registry,
+            Semaphore clientSlots,
+            int handshakeTimeoutMs) {
+        this(socket, serverIdentity, transport, null, registry, clientSlots, handshakeTimeoutMs);
     }
 
     public ClientConnection(
@@ -74,6 +89,7 @@ public final class ClientConnection implements Runnable {
         Session session = null;
         boolean slotAcquired = false;
         boolean registered = false;
+        ConnectionState state = ConnectionState.TLS_UP;
 
         try {
             // 0. Conclui handshake TLS 1.3 antes de qualquer tráfego do protocolo (no-op em dev.mode)
@@ -82,9 +98,18 @@ public final class ClientConnection implements Runnable {
             try (DataInputStream in = new DataInputStream(socket.getInputStream());
                  DataOutputStream out = new DataOutputStream(socket.getOutputStream())) {
 
-            // 1. Executa handshake (HELLO -> HELLO_REPLY) e deriva Key_S2C
+            // 0.5 Fase pré-autenticação OIDC (quando habilitada): TLS_UP -> CHALLENGED -> AUTHENTICATED
+            ClientId expectedClientId = null;
+            if (authHandler != null) {
+                state = state.advanceTo(ConnectionState.CHALLENGED);
+                AuthHandler.AuthResult auth = authHandler.authenticate(socket, in, out);
+                state = state.advanceTo(ConnectionState.AUTHENTICATED);
+                expectedClientId = auth.assignedClientId();
+            }
+
+            // 1. Executa handshake TP3 (HELLO -> HELLO_REPLY) e deriva Key_S2C
             ServerHandshake.Result hs = ServerHandshake.perform(
-                    socket, in, out, serverIdentity, handshakeTimeoutMs);
+                    socket, in, out, serverIdentity, handshakeTimeoutMs, expectedClientId);
 
             session = new Session(
                     hs.clientId(), socket, out, hs.pkC(), hs.saltSrv(), hs.keyS2C());
@@ -109,6 +134,9 @@ public final class ClientConnection implements Runnable {
                     return;
                 }
                 registered = true;
+                if (authHandler != null) {
+                    state = state.advanceTo(ConnectionState.REGISTERED);
+                }
 
                 SecureLog.connected(session.clientId(), Bytes.fingerprint(session.publicKey()));
 
@@ -134,6 +162,8 @@ public final class ClientConnection implements Runnable {
             readLoop(session, in);
 
             }
+        } catch (AuthException e) {
+            // Falha de autenticação já registrada com enum fechado em SecureLog e AUTH_FAIL enviado
         } catch (SSLException e) {
             SecureLog.warn("Handshake TLS recusado pelo servidor: " + e.getMessage());
         } catch (FramingException e) {
@@ -151,6 +181,7 @@ public final class ClientConnection implements Runnable {
             SecureLog.error("Erro inesperado na sessao " + (id == null ? "desconhecida" : id),
                     e.getClass().getSimpleName());
         } finally {
+            state = state.advanceTo(ConnectionState.CLOSED);
             if (registered && session != null && registry.removeIfSame(session.clientId(), session)) {
                 SecureLog.disconnected(session.clientId());
                 Messages.PeerLeft leftMsg = new Messages.PeerLeft(session.clientId());

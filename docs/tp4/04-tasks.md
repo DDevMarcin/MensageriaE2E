@@ -24,11 +24,11 @@
   - Depois que o aluno confirmar: rodar o servidor com o cert real, cliente conectando pelo **nome DNS** com truststore padrão, e registrar a saída de `check-tls` (versão TLS, suite, emissor, validade) no `README.md`/`.txt`.
   - *Aceite:* cliente conecta sem truststore customizado; `check-tls` mostra TLSv1.3 + cadeia Let's Encrypt; conexão com nome errado falha.
 
-- [ ] **T04 — Mensagens de autenticação e máquina de estados**
+- [x] **T04 — Mensagens de autenticação e máquina de estados**
   - `Messages`/`Constants`: `AUTH_CHALLENGE/TOKEN/OK/FAIL` (formatos em `docs/tp4/01` §5), `MAX_PREAUTH_FRAME`, códigos de falha. `ConnectionState`, `AuthHandler` (servidor) com timeouts pré-autenticação. Interface `IdTokenVerifier` + `DevIdTokenVerifier` (só dev). Servidor rejeita qualquer mensagem TP3 antes do `AUTH_OK`.
   - *Aceite:* testes 11–13 parciais (estado/timeout/mensagem fora de hora; `HELLO` antes de autenticar → fecha), pack/unpack com entradas malformadas → erro tratado.
 
-- [ ] **T05 — Validação do ID Token (servidor)**
+- [x] **T05 — Validação do ID Token (servidor)**
   - `IdTokenValidator` (checklist de `docs/tp4/01` §6), `GoogleIdTokenVerifier` com Nimbus (JWKS via `jwks_uri` da descoberta, cache/rotação), `Clock` injetável, `AuthException` com código grosseiro + motivo interno.
   - *Aceite:* testes 5–10 de `docs/tp4/03` (todos os casos válidos/inválidos com JWKS falso, sem rede), incluindo `alg none`, confusão HS256 e `kid` desconhecido.
 

@@ -16,9 +16,25 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>21</maven.compiler.release>
         <junit.version>5.11.4</junit.version>
+        <nimbus.jose.jwt.version>10.11</nimbus.jose.jwt.version>
+        <jackson.version>2.18.12</jackson.version>
     </properties>
 
     <dependencies>
+        <!-- Nimbus JOSE + JWT: parse de JWT, verificação RS256 e JWKS (TP4 T05) -->
+        <dependency>
+            <groupId>com.nimbusds</groupId>
+            <artifactId>nimbus-jose-jwt</artifactId>
+            <version>${nimbus.jose.jwt.version}</version>
+        </dependency>
+
+        <!-- Jackson Databind: leitura de JSON de descoberta OIDC e token endpoint (TP4 T05/T06) -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <version>${jackson.version}</version>
+        </dependency>
+
         <!-- JUnit 5: framework de testes automatizados (escopo exclusivo de teste) -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

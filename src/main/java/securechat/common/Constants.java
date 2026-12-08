@@ -98,6 +98,46 @@ public final class Constants {
     public static final byte TYPE_E2E = 0x04;
 
     // =========================================================================
+    // Framing e códigos da fase de autenticação OIDC (TP4 — docs/tp4/01 §5)
+    // =========================================================================
+
+    /** Frame 0x10 AUTH_CHALLENGE (Servidor -> Cliente): nonce_srv (32B). */
+    public static final byte TYPE_AUTH_CHALLENGE = 0x10;
+
+    /** Frame 0x11 AUTH_TOKEN (Cliente -> Servidor): token_len (2B BE) || id_token UTF-8 (<= 4096B). */
+    public static final byte TYPE_AUTH_TOKEN = 0x11;
+
+    /** Frame 0x12 AUTH_OK (Servidor -> Cliente): client_id (16B) || name_len (1B) || name UTF-8 (<= 255B). */
+    public static final byte TYPE_AUTH_OK = 0x12;
+
+    /** Frame 0x13 AUTH_FAIL (Servidor -> Cliente): code (1B). */
+    public static final byte TYPE_AUTH_FAIL = 0x13;
+
+    /** Tamanho do nonce aleatório enviado pelo servidor no AUTH_CHALLENGE (32 bytes, D2). */
+    public static final int AUTH_NONCE_BYTES = 32;
+
+    /** Tamanho máximo aceito para o ID Token JWT compacto em UTF-8 (4096 bytes). */
+    public static final int MAX_ID_TOKEN_BYTES = 4096;
+
+    /** Tamanho máximo do nome de exibição enviado em AUTH_OK (255 bytes UTF-8). */
+    public static final int MAX_DISPLAY_NAME_BYTES = 255;
+
+    /** Código de falha AUTH_FAIL: token inválido, malformado ou nonce divergente. */
+    public static final byte AUTH_FAIL_TOKEN_INVALID = 0x01;
+
+    /** Código de falha AUTH_FAIL: token expirado ou acima de MAX_TOKEN_AGE. */
+    public static final byte AUTH_FAIL_TOKEN_EXPIRED = 0x02;
+
+    /** Código de falha AUTH_FAIL: usuário/domínio não autorizado pela política do servidor. */
+    public static final byte AUTH_FAIL_NOT_AUTHORIZED = 0x03;
+
+    /** Código de falha AUTH_FAIL: timeout aguardando conclusão da autenticação. */
+    public static final byte AUTH_FAIL_TIMEOUT = 0x04;
+
+    /** Código de falha AUTH_FAIL: limite de conexões simultâneas por usuário excedido. */
+    public static final byte AUTH_FAIL_TOO_MANY_CONNECTIONS = 0x05;
+
+    // =========================================================================
     // Opcodes internos do canal de controle (1º byte do plaintext de TYPE_CONTROL)
     // =========================================================================
 
@@ -161,6 +201,12 @@ public final class Constants {
      */
     public static final int MAX_FRAME = 8192;
 
+    /**
+     * Limite reduzido de tamanho de frame aceito antes do AUTH_OK (4608 bytes),
+     * restringindo a alocação de memória para conexões ainda não autenticadas.
+     */
+    public static final int MAX_PREAUTH_FRAME = 4608;
+
     // =========================================================================
     // Parâmetros operacionais padrão (rede, concorrência e certificados)
     // =========================================================================
@@ -170,6 +216,9 @@ public final class Constants {
 
     /** Timeout de leitura de socket durante o handshake (10 segundos). */
     public static final int HANDSHAKE_TIMEOUT_MS = 10_000;
+
+    /** Timeout padrão de leitura na fase de autenticação OIDC (120 segundos). */
+    public static final int DEFAULT_AUTH_TIMEOUT_MS = 120_000;
 
     /** Limite máximo de clientes simultâneos conectados ao servidor. */
     public static final int MAX_CLIENTS = 64;

@@ -2,6 +2,7 @@ package securechat.server;
 
 import securechat.auth.config.AuthConfig;
 import securechat.auth.config.ServerConfig;
+import securechat.auth.server.AuthHandler;
 import securechat.common.CertUtil;
 import securechat.common.Constants;
 import securechat.common.ProtocolException;
@@ -80,6 +81,7 @@ public final class Server implements AutoCloseable {
 
     private final CertUtil.ServerIdentity serverIdentity;
     private final TransportFactory transport;
+    private final AuthHandler authHandler; // opcional: nulo apenas em modo legado TP3
     private final SessionRegistry registry = new SessionRegistry();
     private final Semaphore clientSlots;
     private final int handshakeTimeoutMs;
@@ -92,16 +94,36 @@ public final class Server implements AutoCloseable {
             int port,
             CertUtil.ServerIdentity serverIdentity,
             TransportFactory transport,
+            AuthHandler authHandler,
             int maxClients,
             int handshakeTimeoutMs) throws IOException {
         this.serverIdentity = Objects.requireNonNull(serverIdentity, "serverIdentity não pode ser nula");
         this.transport = Objects.requireNonNull(transport, "transport não pode ser nulo");
+        this.authHandler = authHandler;
         if (maxClients <= 0) {
             throw new IllegalArgumentException("maxClients deve ser > 0");
         }
         this.clientSlots = new Semaphore(maxClients);
         this.handshakeTimeoutMs = handshakeTimeoutMs;
         this.serverSocket = this.transport.createServerSocket(port);
+    }
+
+    public Server(
+            int port,
+            CertUtil.ServerIdentity serverIdentity,
+            TransportFactory transport,
+            int maxClients,
+            int handshakeTimeoutMs) throws IOException {
+        this(port, serverIdentity, transport, null, maxClients, handshakeTimeoutMs);
+    }
+
+    public Server(
+            int port,
+            CertUtil.ServerIdentity serverIdentity,
+            TransportFactory transport,
+            AuthHandler authHandler) throws IOException {
+        this(port, serverIdentity, transport, authHandler,
+                Constants.MAX_CLIENTS, Constants.HANDSHAKE_TIMEOUT_MS);
     }
 
     public Server(int port, CertUtil.ServerIdentity serverIdentity, TransportFactory transport)
@@ -157,6 +179,7 @@ public final class Server implements AutoCloseable {
                         clientSocket,
                         serverIdentity,
                         transport,
+                        authHandler,
                         registry,
                         clientSlots,
                         handshakeTimeoutMs));
