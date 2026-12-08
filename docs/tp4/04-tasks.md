@@ -19,7 +19,7 @@
   - `scripts/gen-dev-tls-cert` (keytool, `SAN=dns:localhost`) + truststore de teste. `TlsInspector`.
   - *Aceite:* testes 1–4 de `docs/tp4/03` §3 (TLS 1.3 ok; TLS 1.2 falha; hostname errado falha; cert não confiável falha); regressão TP3 verde.
 
-- [ ] **T03 — Certificado Let's Encrypt real [AÇÃO DO ALUNO]**
+- [x] **T03 — Certificado Let's Encrypt real [AÇÃO DO ALUNO]**
   - Agente: criar `scripts/tls-pack-letsencrypt`, `scripts/check-tls`, seção do `README.md` com o passo-a-passo (domínio, desafio DNS-01/HTTP-01, `hosts` para demo local, conversão para `.p12`, variáveis de ambiente) conforme `docs/tp4/06` §3. **Parar e pedir ao aluno** para emitir o certificado e configurar `server.properties`/`client.properties` (o agente não preenche nem imprime segredos).
   - Depois que o aluno confirmar: rodar o servidor com o cert real, cliente conectando pelo **nome DNS** com truststore padrão, e registrar a saída de `check-tls` (versão TLS, suite, emissor, validade) no `README.md`/`.txt`.
   - *Aceite:* cliente conecta sem truststore customizado; `check-tls` mostra TLSv1.3 + cadeia Let's Encrypt; conexão com nome errado falha.

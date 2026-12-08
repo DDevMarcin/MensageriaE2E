@@ -1,0 +1,106 @@
+================================================================================
+TASK 03 — Certificado Let's Encrypt Real (TP4)
+================================================================================
+Objetivo da task: substituir o certificado local de teste por um certificado X.509
+real emitido pela Autoridade Certificadora Let's Encrypt para um domínio DNS real,
+de modo que o cliente Java valide automaticamente a cadeia pelo truststore padrão
+do JDK (`cacerts`) e rejeite conexões com hostname/IP divergente.
+Diagrama de sequência: `tutoriais2/diagramas/task03.md`.
+
+--------------------------------------------------------------------------------
+0. EXPLICAÇÃO DIRETA DE CADA ARTEFATO
+--------------------------------------------------------------------------------
+Esta task não criou novas classes Java (o motor TLS 1.3 da Task 02 já estava
+pronto para usar um certificado real). Foram criados scripts de operação e guia:
+
+- `scripts/tls-pack-letsencrypt` (`.sh` e `.bat`): converte os arquivos PEM
+  entregues pelo Let's Encrypt (`fullchain.pem` = cadeia X.509 completa e
+  `privkey.pem` = chave privada) em um único keystore PKCS#12
+  (`certs/server-tls.p12`) protegido por `TLS_KEYSTORE_PASS`, sem imprimir a
+  senha e alertando caso falte o certificado intermediário.
+- `scripts/check-tls` (`.sh` e `.bat`): executa o `TlsInspector` contra o
+  servidor usando o truststore padrão do JDK (`cacerts`) e exibe protocolo
+  (`TLSv1.3`), cipher suite e toda a cadeia X.509 até a raiz ISRG do Let's Encrypt.
+- `README.md` (seção TP4 — Certificado TLS 1.3 Real): documenta o fluxo de
+  emissão (domínio, desafio DNS-01, mapeamento em `/etc/hosts`, conversão para
+  `.p12`, variáveis de ambiente) e registra a saída verificada do `check-tls`.
+
+--------------------------------------------------------------------------------
+1. ONDE A TASK 03 ENTRA NA SEQUÊNCIA DO SISTEMA TP4
+--------------------------------------------------------------------------------
+  [Preparação única — fora do código]
+    DuckDNS + Certbot (DNS-01) --> fullchain.pem + privkey.pem (Let's Encrypt)
+      --> scripts/tls-pack-letsencrypt (usa env TLS_KEYSTORE_PASS)
+      --> certs/server-tls.p12 (fora do Git)
+
+  [Execução real — produção / demonstração]
+    Server (--config config/server.properties)
+      --> Carrega certs/server-tls.p12 (cadeia completa com 4 certificados até ISRG)
+    Client / check-tls (--config config/client.properties, tls.truststore vazio)
+      --> Resolve marciosegjunior.duckdns.org -> 127.0.0.1 (via /etc/hosts na demo)
+      --> Handshake TLS 1.3 com SNI + endpointIdentificationAlgorithm="HTTPS"
+      --> Valida cadeia contra cacerts padrão do JDK (confia em ISRG Root X1)
+      --> Se conectar por 127.0.0.1 ou outro nome: cliente recusa (certificate_unknown)
+
+--------------------------------------------------------------------------------
+2. ARQUIVOS CRIADOS / ALTERADOS NA TASK 03
+--------------------------------------------------------------------------------
+1. `scripts/tls-pack-letsencrypt.sh` e `scripts/tls-pack-letsencrypt.bat`:
+   - Converte `fullchain.pem` + `privkey.pem` para PKCS#12 (`certs/server-tls.p12`,
+     alias `tls`) via `openssl pkcs12 -export -passout env:TLS_KEYSTORE_PASS`.
+   - Exige `TLS_KEYSTORE_PASS` no ambiente (nunca na linha de comando nem em arquivo),
+     aplica `chmod 600` no Linux, alerta se `fullchain.pem` tiver menos de 2 certs e
+     exibe um resumo público (Subject, Issuer, validade e SAN).
+2. `scripts/check-tls.sh` e `scripts/check-tls.bat`:
+   - Compila se necessário e invoca `securechat.tools.TlsInspector <host> [porta]`.
+   - Sem 3º argumento, força uso exclusivo do truststore padrão do JDK (`cacerts`).
+3. `README.md`:
+   - Nova seção "TP4 — Certificado TLS 1.3 Real (Let's Encrypt)" com passo a passo
+     completo e registro oficial da saída verificada do `check-tls`.
+
+--------------------------------------------------------------------------------
+3. VALIDAÇÃO REAL EXECUTADA (ACEITE DA TASK 03)
+--------------------------------------------------------------------------------
+- Suíte automatizada: `./mvnw test` -> **59 testes verdes** (43 regressão TP3 + 16 TP4).
+- Certificado real emitido via Let's Encrypt (DNS-01 + DuckDNS):
+  * Domínio/SAN : `marciosegjunior.duckdns.org`
+  * Emissor     : `CN=YE2, O=Let's Encrypt, C=US` -> `Root YE` -> `ISRG Root X2` -> `ISRG Root X1`
+  * Validade    : `Mon Dec 07 22:33:33 BRT 2026 -> Sun Mar 07 22:33:32 BRT 2027`
+  * Protocolo   : `TLSv1.3` | Cipher: `TLS_AES_128_GCM_SHA256` | Cadeia: 4 certificados
+- Validação positiva (`./scripts/check-tls.sh marciosegjunior.duckdns.org 8443`):
+  * Passou usando **apenas `cacerts` padrão do JDK** (`tls.truststore` vazio).
+- Validação negativa (`./scripts/check-tls.sh 127.0.0.1 8443`):
+  * Recusado pela verificação de hostname (`HTTPS`), com alerta no servidor:
+    `Handshake TLS recusado pelo servidor: (certificate_unknown)`.
+- Higiene do Git: `certs/server-tls.p12`, `*.pem`, `config/server.properties` e
+  `config/client.properties` permanecem fora do controle de versão (`.gitignore`).
+
+--------------------------------------------------------------------------------
+4. COMO MOSTRAR AO PROFESSOR (COMANDOS + O QUE FALAR)
+--------------------------------------------------------------------------------
+1. Subir o servidor com o certificado Let's Encrypt real:
+   `export TLS_KEYSTORE_PASS='<senha>' && ./scripts/run-server.sh --config config/server.properties`
+   -> Fala: "O servidor sobe em TLS 1.3 carregando o certificado real do Let's
+      Encrypt empacotado em PKCS#12 (`certs/server-tls.p12`), com a senha vinda
+      apenas por variável de ambiente."
+
+2. Mostrar a validação positiva pelo truststore padrão do JDK (`cacerts`):
+   `./scripts/check-tls.sh marciosegjunior.duckdns.org 8443`
+   -> Fala: "Aqui o cliente NÃO usa nenhum truststore customizado nem pinning
+      manual: o próprio Java valida sozinho a cadeia de 4 certificados até a raiz
+      ISRG do Let's Encrypt, confirma `TLSv1.3` + `TLS_AES_128_GCM_SHA256` e
+      confere que o domínio bate com o certificado."
+
+3. Mostrar imediatamente a proteção contra MITM / nome errado:
+   `./scripts/check-tls.sh 127.0.0.1 8443`
+   -> Fala: "Mesmo conectando no mesmo servidor, se o endereço pedido (`127.0.0.1`)
+      não bater com o nome escrito no certificado (`marciosegjunior.duckdns.org`),
+      o cliente recusa a conexão com `certificate_unknown` por causa da verificação
+      de hostname (`endpointIdentificationAlgorithm = HTTPS`)."
+
+4. (Opcional — se o professor perguntar como o certificado real foi obtido sem VPS):
+   -> Fala: "Registramos o domínio gratuito no DuckDNS, provamos posse dele ao
+      Let's Encrypt via desafio DNS-01 (registro TXT com Certbot), empacotamos
+      `fullchain.pem` + `privkey.pem` em `.p12` com `scripts/tls-pack-letsencrypt`
+      e apontamos o domínio para `127.0.0.1` no `/etc/hosts` para demonstrar
+      localmente com validação real de nome."
