@@ -1,0 +1,96 @@
+================================================================================
+TASK 07 — Integração Completa TP4 + Handshake TP3 + AuthPolicy
+================================================================================
+Objetivo da task: unir todas as camadas do TP4 ao handshake e E2E do TP3 sem
+alterar `PEER_LIST`, `PEER_JOINED` ou a derivação E2E: `AUTH_OK` entrega o
+`client_id` gerado no servidor (D3), `HELLO` exige esse mesmo `client_id`,
+`Session` registra `googleSub/email/authenticatedAt`, `AuthPolicy` aplica regras
+de domínio/bloqueio/limite por `sub` (com liberação garantida em `finally`) e o
+cliente armazena `AuthState` em memória.
+Diagrama de sequência: `tutoriais2/diagramas/task07.md`.
+
+--------------------------------------------------------------------------------
+0. EXPLICAÇÃO DIRETA DE CADA CLASSE
+--------------------------------------------------------------------------------
+- `AuthPolicy` (`securechat.auth.server`): aplica a política de autorização do
+  servidor após o ID Token ser validado: bloqueia `sub` em `blockedSubs`, bloqueia
+  e-mail em `blockedEmails`, exige `emailDomain` em `allowedDomains` (quando
+  preenchida) e controla atomicamente `max.connections.per.user` via
+  `ConcurrentHashMap<String, AtomicInteger>` (`release(sub)` sempre no `finally`).
+- `AuthState` (`securechat.client`, `record`): guarda em memória no cliente o
+  `assignedClientId` e o `displayName` recebidos no `0x12 AUTH_OK`, sem armazenar
+  o ID Token bruto (Decisão D8).
+- Integrações no servidor (`AuthHandler`, `Session`, `ClientConnection`, `Server`):
+  * `AuthHandler` consulta `AuthPolicy.checkAndAcquire(...)`, envia `AUTH_FAIL`
+    (`0x03 NOT_AUTHORIZED` ou `0x05 TOO_MANY_CONNECTIONS`) em negação e garante
+    `release(sub)` caso a escrita do `AUTH_OK` falhe.
+  * `Session` recebeu apenas `googleSub`, `email` e `authenticatedAt` — continua
+    sem nenhuma chave E2E (`Z_AB`, `Key_A2B`, `Key_B2A`) e com `toPeerInfo()` intacto.
+  * `ClientConnection` passa `googleSub/email/authenticatedAt` à `Session` e
+    sempre chama `authHandler.releaseUserSlot(sub)` no bloco `finally`.
+  * `Server.main(--config)` conecta `GoogleIdTokenVerifier` + `AuthPolicy` +
+    `AuthHandler` quando `dev.mode=false`.
+- Integrações no cliente (`Client`, `Cli`):
+  * `Client` recebe um `IdTokenProvider` (em produção `OidcLogin::authenticate`),
+    conduz `AUTH_CHALLENGE -> login -> AUTH_TOKEN -> AUTH_OK`, adota o `client_id`
+    atribuído pelo servidor antes de iniciar o `ClientHandshake` (TP3) e fecha o
+    socket em caso de `AUTH_FAIL`.
+  * `Cli` exibe `Autenticado : <displayName>` quando `client.authState() != null`.
+
+--------------------------------------------------------------------------------
+1. ONDE A TASK 07 ENTRA NA SEQUÊNCIA DO SISTEMA TP4
+--------------------------------------------------------------------------------
+  [Fluxo ponta a ponta completo em produção — dev.mode=false]
+    1. TLS 1.3 (Let's Encrypt + hostname HTTPS) -> SecureLog.tlsEstablished
+    2. S -> C: 0x10 AUTH_CHALLENGE(nonce_srv 32B)            [estado CHALLENGED]
+    3. C     : OidcLogin (PKCE S256 + 127.0.0.1/callback) -> id_token
+    4. C -> S: 0x11 AUTH_TOKEN(id_token)                     [<= 4608 B]
+    5. S     : GoogleIdTokenVerifier (RS256/JWKS) + AuthPolicy.checkAndAcquire(sub)
+    6. S -> C: 0x12 AUTH_OK(client_id, displayName)          [estado AUTHENTICATED]
+               (ou 0x13 AUTH_FAIL + fecha)
+    7. C -> S: 0x01 HELLO(client_id do AUTH_OK, pk_C)        [TP3 dentro do TLS]
+    8. S -> C: 0x02 HELLO_REPLY (RSA-PSS + cert pinado)      [estado REGISTERED]
+    9. S     : Session guarda googleSub/email/authenticatedAt (ZERO chaves E2E);
+               PEER_LIST / PEER_JOINED e frames 0x04 E2E seguem idênticos ao TP3
+   10. Disconnect/erro: ClientConnection.finally sempre chama releaseUserSlot(sub)
+
+--------------------------------------------------------------------------------
+2. ARQUIVOS CRIADOS / ALTERADOS NA TASK 07 (2 NOVOS + 6 INTEGRADOS)
+--------------------------------------------------------------------------------
+1. `src/main/java/securechat/auth/server/AuthPolicy.java` (~125 linhas)
+2. `src/main/java/securechat/client/AuthState.java` (~18 linhas, `record`)
+3. Atualizados: `AuthHandler.java`, `Session.java`, `ClientConnection.java`,
+   `Server.java`, `Client.java` e `Cli.java`.
+
+--------------------------------------------------------------------------------
+3. TESTES CRIADOS NA TASK 07 (5 NOVOS TESTES -> 84 TOTAL VERDES)
+--------------------------------------------------------------------------------
+- `src/test/java/securechat/Tp4EndToEndIntegrationTest.java` (testes obrigatórios
+  11, 13, 15 e 16 de `docs/tp4/03` §3):
+  1. `testAuthPolicyDomainBlockedEmailBlockedSubAndMaxConnectionsDecrement`:
+     domínio não permitido (`0x03`), e-mail bloqueado (`0x03`), `sub` bloqueado
+     (`0x03`), limite por `sub` (`0x05`) e liberação via `release`.
+  2. `testFullTp4FlowTls13PlusFakeOidcIdpPlusTp3HandshakePlusE2eMessaging`:
+     integração completa em processo (TLS 1.3 + IdP HTTP falso + PKCE + RS256/JWKS
+     + `AuthPolicy` + `AUTH_OK(client_id)` + handshake TP3 + E2E bidirecional
+     Alice <-> Bob + zeramento dos contadores em `finally`).
+  3. `testSameUserMaxConnectionsEnforcedAndFreedInFinally`: valida D7 (2 clientes
+     na mesma conta `sub` recebem `client_id` distintos; 3º recebe `0x05`; ao
+     desconectar o 1º, o 3º passa).
+  4. `testStolenTokenReplayRejectedAcrossConnectionsInFullFlow`: replay do mesmo
+     token em outra conexão (outro `nonce_srv`) recebe `AUTH_FAIL 0x01`.
+  5. `testServerSessionHasNoE2eKeysAndDoesNotStoreIdToken`: auditoria reflexiva
+     em `Session.class` comprovando ausência de chaves E2E e de `id_token`.
+- Regressão TP3: todos os 43 testes originais continuam verdes (84/84 total).
+
+--------------------------------------------------------------------------------
+4. COMO MOSTRAR AO PROFESSOR
+--------------------------------------------------------------------------------
+- Rodar o teste ponta a ponta completo: `./mvnw -o -Dtest=Tp4EndToEndIntegrationTest test`
+- Mostrar `Session.java` (tem `googleSub`, `email`, `authenticatedAt` e `keyCtrl`,
+  **nenhuma chave E2E**) e `ClientConnection.java` (bloco `finally` liberando o
+  contador de `sub` em qualquer cenário de saída).
+- Rodar ao vivo com 2 terminais de cliente + 1 servidor:
+  * Terminal 1: `export TLS_KEYSTORE_PASS='<senha>' && ./scripts/run-server.sh --config config/server.properties`
+  * Terminais 2 e 3: `export GOOGLE_CLIENT_SECRET='<secret>' && ./scripts/run-client.sh --config config/client.properties`
+    (como `max.connections.per.user=2`, até a mesma conta Google funciona para os 2 clientes trocarem mensagens E2E via `/peers` e `/msg`!).

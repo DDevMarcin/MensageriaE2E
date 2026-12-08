@@ -71,23 +71,34 @@ Meta de tempo: ~7 minutos de fala + ~3 minutos de demonstração ao vivo.
   qualquer `HELLO` do TP3 fecha a conexão e o `client_id` é atribuído pelo servidor.
 
 --------------------------------------------------------------------------------
-5. INTEGRAÇÃO COM O TP3 E SERVIDOR CEGO (~1,5 min)  [a detalhar na task T07]
+5. INTEGRAÇÃO COM O TP3 E SERVIDOR CEGO (~1,5 min)  [T07 concluída]
 --------------------------------------------------------------------------------
-- [T07] Máquina de estados (nada de HELLO antes do AUTH_OK), client_id atribuído pelo
-  servidor e comprovação em Session.java de que nenhuma chave E2E existe no servidor.
-- Destaque de higiene de segredos (T01): `AuthConfig` só aceita senhas/segredos por
-  variável de ambiente (rejeita se colocados em `.properties`) e os novos métodos de
-  `SecureLog` (`tlsEstablished`, `authSuccess`, `authFailure`, `policyDenied`) usam
-  tipos fechados (enums e fingerprints SHA-256), impossibilitando logar ID Token.
+- Ordem fechada na máquina de estados (`ConnectionState`):
+  `TLS_UP -> CHALLENGED -> AUTHENTICATED -> REGISTERED -> CLOSED`.
+  Antes do `AUTH_OK`, qualquer `HELLO` do TP3 fecha a conexão.
+- No `AUTH_OK`, o próprio servidor gera o `client_id` (UUIDv4, Decisão D3) e o
+  cliente precisa enviar exatamente esse `client_id` no `HELLO` (impede spoofing).
+- Política de autorização (`AuthPolicy`): verifica `allowedDomains`, `blockedEmails`,
+  `blockedSubs` e `max.connections.per.user` (padrão 2 por `sub`, contador atômico
+  sempre liberado no `finally` de `ClientConnection`).
+- **Comprovação de servidor cego (mostrar `Session.java`):** o servidor passou a
+  guardar apenas `googleSub`, `email` e `authenticatedAt` para auditoria — continua
+  sem nenhuma chave E2E (`Z_AB`, `Key_A2B`, `Key_B2A`), e `PEER_LIST`/`PEER_JOINED`
+  e frames `0x04 E2E` permanecem idênticos ao TP3.
+- Higiene de segredos (T01): `AuthConfig` só aceita senhas/segredos por variável
+  de ambiente e `SecureLog` usa tipos fechados (enums e fingerprints SHA-256).
 
 --------------------------------------------------------------------------------
 6. DEMONSTRAÇÃO AO VIVO (~3 min)  [a detalhar na task T08]
 --------------------------------------------------------------------------------
-- Baseline já funcionando (T00–T06):
-  * Suíte JUnit 5 (`./mvnw test` ou `scripts/test.bat`): 79 testes verdes (43 de
+- Baseline já funcionando (T00–T07):
+  * Suíte JUnit 5 (`./mvnw test` ou `scripts/test.bat`): 84 testes verdes (43 de
     regressão TP3 + 11 de config/logs + 5 de TLS 1.3 + 8 de pré-auth/estados +
-    7 de validação real do ID Token/JWKS + 5 de OIDC/PKCE cliente offline).
-  * Validação real Google OIDC + JWKS: `./scripts/test-oidc-login.sh`.
+    7 de validação ID Token/JWKS + 5 de OIDC/PKCE cliente + 5 de política e
+    integração ponta a ponta TP4 + E2E).
+  * Fluxo completo ao vivo via `--config`: `run-server.sh --config config/server.properties`
+    + 2 instâncias de `run-client.sh --config config/client.properties` (TLS 1.3
+    Let's Encrypt + login Google real + troca de mensagens E2E).
   * Inspeção TLS real com Let's Encrypt (`./scripts/check-tls.sh marciosegjunior.duckdns.org 8443`
     passa no `cacerts` padrão; `./scripts/check-tls.sh 127.0.0.1 8443` falha por hostname).
   * Demos do TP3 via `target/securechat-all.jar` (`scripts/demo-all.bat`): E2E,
@@ -117,3 +128,5 @@ CHANGELOG DO ROTEIRO
   `GoogleIdTokenVerifier`) e atualizada suíte para 74 testes verdes.
 - [TP4-T06] Detalhada seção 3 (fluxo OIDC Desktop com PKCE S256, `LoopbackReceiver`
   em `127.0.0.1`, `nonce_srv` e `test-oidc-login.sh`) e suíte para 79 testes verdes.
+- [TP4-T07] Detalhada seção 5 (`AuthPolicy`, `Session` cega, `client_id` do servidor
+  e liberação em `finally`) e suíte atualizada para 84 testes verdes.

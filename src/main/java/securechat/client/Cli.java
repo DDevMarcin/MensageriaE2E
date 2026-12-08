@@ -73,6 +73,9 @@ public final class Cli {
         }
 
         outStream.println("=== SecureChat E2E conectado ===");
+        if (client.authState() != null && !client.authState().displayName().isBlank()) {
+            outStream.println("Autenticado   : " + client.authState().displayName());
+        }
         outStream.println("Meu client_id : " + client.selfId().shortHex()
                 + " (completo: " + client.selfId().fullHex() + ")");
         outStream.println("Meu pk_fp     : " + Bytes.fingerprint(client.pkClient()));

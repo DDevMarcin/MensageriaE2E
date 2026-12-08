@@ -1,6 +1,7 @@
 package securechat.server;
 
 import securechat.auth.AuthException;
+import securechat.auth.AuthenticatedUser;
 import securechat.auth.server.AuthHandler;
 import securechat.common.Bytes;
 import securechat.common.CertUtil;
@@ -18,6 +19,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.Socket;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Semaphore;
@@ -89,6 +91,8 @@ public final class ClientConnection implements Runnable {
         Session session = null;
         boolean slotAcquired = false;
         boolean registered = false;
+        AuthenticatedUser authenticatedUser = null;
+        Instant authenticatedAt = null;
         ConnectionState state = ConnectionState.TLS_UP;
 
         try {
@@ -104,6 +108,8 @@ public final class ClientConnection implements Runnable {
                 state = state.advanceTo(ConnectionState.CHALLENGED);
                 AuthHandler.AuthResult auth = authHandler.authenticate(socket, in, out);
                 state = state.advanceTo(ConnectionState.AUTHENTICATED);
+                authenticatedUser = auth.user();
+                authenticatedAt = Instant.now();
                 expectedClientId = auth.assignedClientId();
             }
 
@@ -112,7 +118,10 @@ public final class ClientConnection implements Runnable {
                     socket, in, out, serverIdentity, handshakeTimeoutMs, expectedClientId);
 
             session = new Session(
-                    hs.clientId(), socket, out, hs.pkC(), hs.saltSrv(), hs.keyS2C());
+                    hs.clientId(), socket, out, hs.pkC(), hs.saltSrv(), hs.keyS2C(),
+                    authenticatedUser == null ? null : authenticatedUser.sub(),
+                    authenticatedUser == null ? null : authenticatedUser.email(),
+                    authenticatedAt);
 
             // 2. Verifica limite de conexões simultâneas (MAX_CLIENTS)
             if (!clientSlots.tryAcquire()) {
@@ -182,6 +191,9 @@ public final class ClientConnection implements Runnable {
                     e.getClass().getSimpleName());
         } finally {
             state = state.advanceTo(ConnectionState.CLOSED);
+            if (authHandler != null && authenticatedUser != null) {
+                authHandler.releaseUserSlot(authenticatedUser.sub());
+            }
             if (registered && session != null && registry.removeIfSame(session.clientId(), session)) {
                 SecureLog.disconnected(session.clientId());
                 Messages.PeerLeft leftMsg = new Messages.PeerLeft(session.clientId());

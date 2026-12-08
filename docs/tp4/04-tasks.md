@@ -37,7 +37,7 @@
   - Guia para o aluno criar o projeto/credencial no Google Cloud (`docs/tp4/06` §4) e preencher `client.properties` + `GOOGLE_CLIENT_SECRET`. **Parar e pedir** isso antes do teste real.
   - *Aceite:* testes 14 (vetor RFC 7636, `state` divergente, `error=`, bind só em loopback); login real funciona e o cliente obtém `id_token` válido (aluno confirma).
 
-- [ ] **T07 — Integração com o handshake do TP3**
+- [x] **T07 — Integração com o handshake do TP3**
   - Fluxo completo de `docs/tp4/01` §4: `AUTH_OK` entrega `client_id` gerado pelo servidor; `HELLO` precisa trazê-lo; `Session` ganha `googleSub/email/authenticatedAt`; `AuthPolicy` (domínios, bloqueios, `max.connections.per.user`) com contador e `finally`; cliente armazena `AuthState`. `PEER_LIST` e E2E **inalterados**.
   - *Aceite:* testes 11, 12, 13, 15 e 16 (integração ponta a ponta com IdP falso; **regressão TP3 ≥ 43 verdes**); servidor sem nenhuma chave E2E (revisão do código).
 

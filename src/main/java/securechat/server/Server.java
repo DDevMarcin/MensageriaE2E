@@ -3,6 +3,8 @@ package securechat.server;
 import securechat.auth.config.AuthConfig;
 import securechat.auth.config.ServerConfig;
 import securechat.auth.server.AuthHandler;
+import securechat.auth.server.AuthPolicy;
+import securechat.auth.server.GoogleIdTokenVerifier;
 import securechat.common.CertUtil;
 import securechat.common.Constants;
 import securechat.common.ProtocolException;
@@ -44,16 +46,24 @@ public final class Server implements AutoCloseable {
             int port;
             CertUtil.ServerIdentity identity;
             TransportFactory transport;
+            AuthHandler authHandler = null;
 
             if (args.length >= 2 && "--config".equals(args[0])) {
                 ServerConfig cfg = AuthConfig.loadServerConfig(Path.of(args[1]));
                 try {
                     port = cfg.port();
                     identity = CertUtil.loadServerIdentity(cfg.tp3SigningKeystore(), cfg.tp3KeystorePass());
-                    transport = cfg.devMode()
-                            ? TransportFactory.plainDev()
-                            : TransportFactory.tls(TlsContexts.createServerContext(
-                                    cfg.tlsKeystore(), cfg.tlsKeystorePass()));
+                    if (cfg.devMode()) {
+                        transport = TransportFactory.plainDev();
+                    } else {
+                        transport = TransportFactory.tls(TlsContexts.createServerContext(
+                                cfg.tlsKeystore(), cfg.tlsKeystorePass()));
+                        GoogleIdTokenVerifier verifier = GoogleIdTokenVerifier.forGoogle(
+                                cfg.googleClientId(), cfg.maxTokenAgeSeconds(), cfg.clockSkewSeconds());
+                        AuthPolicy policy = AuthPolicy.fromConfig(cfg);
+                        authHandler = new AuthHandler(
+                                verifier, policy, cfg.authTimeoutSeconds() * 1000, cfg.auditLogEmail());
+                    }
                 } finally {
                     cfg.wipeSecrets();
                 }
@@ -66,7 +76,7 @@ public final class Server implements AutoCloseable {
                 transport = TransportFactory.plainDev();
             }
 
-            try (Server server = new Server(port, identity, transport)) {
+            try (Server server = new Server(port, identity, transport, authHandler)) {
                 server.start();
                 Runtime.getRuntime().addShutdownHook(new Thread(server::close));
                 if (server.acceptThread != null) {

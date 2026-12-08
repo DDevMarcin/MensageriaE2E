@@ -78,12 +78,16 @@ relay cego. O TP4 adiciona duas camadas externas SEM alterar o E2E:
   2. [T02/T03 OK] Cliente abre TLS 1.3 (`TlsContexts` + `TransportFactory`, hostname "HTTPS")
                validando certificado real Let's Encrypt no `cacerts` padrão do JDK
                -> `SecureLog.tlsEstablished(SSLSession)`.
-  3. [T04..T06 OK / T07 integração] Servidor envia `0x10 AUTH_CHALLENGE(nonce_srv)` (`CHALLENGED`) ->
+  3. [T04..T07 OK] Servidor envia `0x10 AUTH_CHALLENGE(nonce_srv)` (`CHALLENGED`) ->
                Cliente faz login Google (`OidcLogin` + PKCE S256 + `LoopbackReceiver`) e envia
                `0x11 AUTH_TOKEN(id_token)` -> `GoogleIdTokenVerifier` + `IdTokenValidator`
-               validam assinatura RS256 (JWKS) + 10 claims -> `0x12 AUTH_OK` com `client_id`
-               gerado pelo servidor (`AUTHENTICATED`) ou `0x13 AUTH_FAIL` + fecha (`CLOSED`).
-  4. [T07]    Só após `AUTH_OK` começa o handshake do TP3 (`0x01 HELLO` ...) e o E2E.
+               validam assinatura RS256 (JWKS) + 10 claims -> `AuthPolicy` verifica domínio,
+               bloqueios e `max.connections.per.user` -> `0x12 AUTH_OK` com `client_id` gerado
+               pelo servidor (`AUTHENTICATED`) ou `0x13 AUTH_FAIL` + fecha (`CLOSED`).
+  4. [T07 OK]  Só após `AUTH_OK` começa o handshake do TP3 (`0x01 HELLO` trazendo exatamente
+               o `client_id` atribuído -> `HELLO_REPLY` -> `Session` com `googleSub/email/
+               authenticatedAt` e ZERO chaves E2E -> `REGISTER_OK`/`PEER_LIST` inalterados ->
+               E2E). No `finally`, `AuthPolicy.release(sub)` sempre decrementa o contador.
 
 --------------------------------------------------------------------------------
 4. MAPA DO CÓDIGO DO TP4 (CLASSES NOVAS/ALTERADAS)
@@ -125,6 +129,12 @@ do Java 21 (`record`, `SSLSession`) quando economizam código.
 - Login OIDC no cliente (T06 — detalhes em `tutoriais2/task06.txt`):
   * `OidcDiscovery`, `Pkce`, `LoopbackReceiver`, `TokenExchange`, `OidcLogin` (`securechat.auth.client`).
   * `OidcLoginCheck` (`securechat.tools`) + `scripts/test-oidc-login.{sh,bat}` (teste real Google + JWKS).
+- Integração TP4 + TP3 e política de autorização (T07 — detalhes em `tutoriais2/task07.txt`):
+  * `AuthPolicy.java` (`securechat.auth.server`) — `allowedDomains`, `blockedEmails`,
+    `blockedSubs` e contador atômico `max.connections.per.user` por `sub`.
+  * `AuthState.java` (`securechat.client`) — guarda `assignedClientId` e `displayName` em memória.
+  * `Session`, `ClientConnection`, `Server`, `Client` e `Cli` integrados ponta a ponta
+    (`PEER_LIST`/`PEER_JOINED` e E2E inalterados).
 
 --------------------------------------------------------------------------------
 5. BIBLIOTECAS EXTERNAS E PLUGINS MAVEN (`pom.xml`)
@@ -144,9 +154,10 @@ do Java 21 (`record`, `SSLSession`) quando economizam código.
 6. TESTES E DEMOS DO TP4 (ATUALIZADO A CADA TASK)
 --------------------------------------------------------------------------------
 - Executar toda a suíte: `.\mvnw.cmd test` (Windows) ou `./mvnw test` (Linux/macOS).
-- Status atual: **79 testes verdes** (43 regressão TP3 + 7 `AuthConfigTest` +
+- Status atual: **84 testes verdes** (43 regressão TP3 + 7 `AuthConfigTest` +
   4 `SecureLogTp4Test` + 5 `TlsTransportTest` + 3 `AuthMessagesTest` +
-  5 `AuthHandlerStateTest` + 7 `IdTokenValidatorTest` + 5 `OidcClientTest`).
+  5 `AuthHandlerStateTest` + 7 `IdTokenValidatorTest` + 5 `OidcClientTest` +
+  5 `Tp4EndToEndIntegrationTest`).
 - Teste real de login Google OIDC + validação RS256/JWKS: `./scripts/test-oidc-login.sh`
   (validado com conta real Google: `sub_fp=a325d6b27047f9ab`, `dominio=gmail.com`).
 - Gerar cert TLS de teste local (`SAN=dns:localhost`): `scripts/gen-dev-tls-cert.bat` (ou `.sh`).
@@ -160,12 +171,17 @@ do Java 21 (`record`, `SSLSession`) quando economizam código.
 --------------------------------------------------------------------------------
 7. DECISÕES E LIMITAÇÕES DO TP4
 --------------------------------------------------------------------------------
+- D3 (`client_id` no servidor): gerado no `AUTH_OK` e exigido igual no `HELLO` TP3.
 - D6 (Modo dev): `dev.mode=true` exige host em loopback (`127.0.0.1`/`localhost`/`::1`),
   validado já em `AuthConfig.parseClientConfig`.
+- D7 (Política padrão): `auth.max.connections.per.user=2` por `sub` (permite demo com 2
+  clientes usando a mesma conta Google ou contas diferentes), decrementado em `finally`.
+- D8/D9 e limitação honesta: ID Token nunca é guardado em `Session` nem em disco (apenas
+  `googleSub`/`email`/`authenticatedAt` na sessão; limitação: `String` Java é imutável na
+  RAM durante o login). O servidor conhece metadados de identidade (`sub`/`email`), mas
+  permanece 100% cego ao conteúdo das mensagens E2E (`PEER_LIST`/`PEER_JOINED` inalterados).
 - Segredos: `TLS_KEYSTORE_PASS`, `SERVER_KEYSTORE_PASS` e `GOOGLE_CLIENT_SECRET`
   só entram por variável de ambiente; `config/*.properties` reais ficam no `.gitignore`.
-- [T02..T09] Demais decisões (D1–D9) e limitações serão detalhadas nas tasks
-  correspondentes.
 
 --------------------------------------------------------------------------------
 8. PERGUNTAS PROVÁVEIS DO TP4 (RESPOSTAS CURTAS)
@@ -190,7 +206,12 @@ do Java 21 (`record`, `SSLSession`) quando economizam código.
      PKCE (`S256`) garante que um `code` interceptado não pode ser trocado sem o
      `code_verifier` efêmero. O servidor do chat NUNCA vê senha, `code`, `code_verifier`
      nem `GOOGLE_CLIENT_SECRET`: recebe apenas o `id_token` assinado pelo Google.
-- [T07..T11] Integração final, política e servidor cego serão fechados nas próximas tasks.
+- [T07] O servidor consegue ler as mensagens agora que conhece quem é o usuário? Por que ele gera o `client_id`?
+  R: Não — o TLS termina no servidor e `Session` guarda só `googleSub`, `email`,
+     `authenticatedAt` e `keyCtrl`, sem nenhuma chave E2E (`Z_AB`/`Key_A2B`/`Key_B2A`).
+     O servidor gera o `client_id` no `AUTH_OK` (D3) e exige o mesmo no `HELLO` para
+     impedir que um usuário autenticado forje o `client_id` de outro.
+- [T08..T11] Demos TP4, auditoria final e revisão do roteiro de 10 min.
 
 --------------------------------------------------------------------------------
 9. CHANGELOG TP4
@@ -214,3 +235,6 @@ do Java 21 (`record`, `SSLSession`) quando economizam código.
 - [T06] Fluxo cliente OIDC (`OidcDiscovery`, `Pkce`, `LoopbackReceiver`, `TokenExchange`,
   `OidcLogin`, `OidcLoginCheck` + `scripts/test-oidc-login`), 79 testes verdes e login
   real com Google validado em `GoogleIdTokenVerifier` (`tutoriais2/task06.txt`).
+- [T07] Integração ponta a ponta TP4 + TP3 (`AuthPolicy`, `AuthState`, `Session` com
+  `googleSub/email/authenticatedAt`, `Server`/`Client` completos via `--config`);
+  84 testes verdes incluindo E2E completo sobre TLS 1.3 + OIDC (`tutoriais2/task07.txt`).

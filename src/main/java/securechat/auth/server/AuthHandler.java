@@ -12,6 +12,7 @@ import securechat.common.FramingException;
 import securechat.common.ProtocolException;
 import securechat.common.SecureLog;
 import securechat.common.log.AuthFailureReason;
+import securechat.common.log.PolicyDenyReason;
 
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -41,11 +42,13 @@ public final class AuthHandler {
     }
 
     private final IdTokenVerifier verifier;
+    private final AuthPolicy policy; // opcional: nulo quando política não foi configurada
     private final int authTimeoutMs;
     private final boolean auditLogEmail;
 
-    public AuthHandler(IdTokenVerifier verifier, int authTimeoutMs, boolean auditLogEmail) {
+    public AuthHandler(IdTokenVerifier verifier, AuthPolicy policy, int authTimeoutMs, boolean auditLogEmail) {
         this.verifier = Objects.requireNonNull(verifier, "verifier nao pode ser nulo");
+        this.policy = policy;
         if (authTimeoutMs <= 0) {
             throw new IllegalArgumentException("authTimeoutMs deve ser > 0");
         }
@@ -53,12 +56,23 @@ public final class AuthHandler {
         this.auditLogEmail = auditLogEmail;
     }
 
+    public AuthHandler(IdTokenVerifier verifier, int authTimeoutMs, boolean auditLogEmail) {
+        this(verifier, null, authTimeoutMs, auditLogEmail);
+    }
+
     public AuthHandler(IdTokenVerifier verifier, int authTimeoutMs) {
-        this(verifier, authTimeoutMs, false);
+        this(verifier, null, authTimeoutMs, false);
     }
 
     public AuthHandler(IdTokenVerifier verifier) {
-        this(verifier, Constants.DEFAULT_AUTH_TIMEOUT_MS, false);
+        this(verifier, null, Constants.DEFAULT_AUTH_TIMEOUT_MS, false);
+    }
+
+    /** Libera o slot de conexão do usuário na política (sempre chamar em {@code finally}). */
+    public void releaseUserSlot(String googleSub) {
+        if (policy != null && googleSub != null) {
+            policy.release(googleSub);
+        }
     }
 
     /**
@@ -116,14 +130,33 @@ public final class AuthHandler {
                 throw e;
             }
 
-            // 4. Gera client_id no servidor (D3), envia 0x12 AUTH_OK e registra auditoria segura
-            ClientId assignedId = ClientId.random();
-            AuthMessages.AuthOk okMsg = new AuthMessages.AuthOk(assignedId, user.displayName());
-            Framing.writeFrame(out, Constants.TYPE_AUTH_OK, AuthMessages.packAuthOk(okMsg));
-            SecureLog.authSuccess(assignedId, user.toAudit(auditLogEmail));
+            // 4. Avalia política de autorização (domínio, bloqueios e limite por sub)
+            boolean slotAcquired = false;
+            if (policy != null) {
+                PolicyDenyReason denied = policy.checkAndAcquire(user, auditLogEmail);
+                if (denied != null) {
+                    byte failCode = AuthPolicy.toAuthFailCode(denied);
+                    sendFailQuietly(out, failCode);
+                    throw new AuthException(failCode, AuthFailureReason.INTERNAL_ERROR);
+                }
+                slotAcquired = true;
+            }
 
-            socket.setSoTimeout(0);
-            return new AuthResult(user, assignedId);
+            // 5. Gera client_id no servidor (D3), envia 0x12 AUTH_OK e registra auditoria segura
+            try {
+                ClientId assignedId = ClientId.random();
+                AuthMessages.AuthOk okMsg = new AuthMessages.AuthOk(assignedId, user.displayName());
+                Framing.writeFrame(out, Constants.TYPE_AUTH_OK, AuthMessages.packAuthOk(okMsg));
+                SecureLog.authSuccess(assignedId, user.toAudit(auditLogEmail));
+
+                socket.setSoTimeout(0);
+                return new AuthResult(user, assignedId);
+            } catch (ProtocolException | IOException | RuntimeException e) {
+                if (slotAcquired) {
+                    policy.release(user.sub());
+                }
+                throw e;
+            }
         } finally {
             Bytes.wipe(nonceSrv);
         }

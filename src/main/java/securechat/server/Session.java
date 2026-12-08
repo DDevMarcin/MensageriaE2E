@@ -10,6 +10,7 @@ import securechat.common.ProtocolException;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.Socket;
+import java.time.Instant;
 import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -35,6 +36,9 @@ public final class Session {
     final byte[] publicKey;
     final byte[] salt;
     final byte[] keyCtrl;
+    final String googleSub;       // TP4: identificador estável OIDC (nulo em modo legado TP3)
+    final String email;           // TP4: e-mail verificado do usuário (nulo em modo legado TP3)
+    final Instant authenticatedAt; // TP4: instante da autenticação OIDC (nulo em modo legado TP3)
     long seqRecv = -1;
     long seqSend = 0;
 
@@ -45,16 +49,44 @@ public final class Session {
             byte[] publicKey,
             byte[] salt,
             byte[] keyCtrl) {
+        this(clientId, socket, out, publicKey, salt, keyCtrl, null, null, null);
+    }
+
+    public Session(
+            ClientId clientId,
+            Socket socket,
+            DataOutputStream out,
+            byte[] publicKey,
+            byte[] salt,
+            byte[] keyCtrl,
+            String googleSub,
+            String email,
+            Instant authenticatedAt) {
         this.clientId = Objects.requireNonNull(clientId, "clientId não pode ser nulo");
         this.socket = Objects.requireNonNull(socket, "socket não pode ser nulo");
         this.out = Objects.requireNonNull(out, "out não pode ser nulo");
         this.publicKey = Objects.requireNonNull(publicKey, "publicKey não pode ser nula").clone();
         this.salt = Objects.requireNonNull(salt, "salt não pode ser nulo").clone();
         this.keyCtrl = Objects.requireNonNull(keyCtrl, "keyCtrl não pode ser nula").clone();
+        this.googleSub = googleSub;
+        this.email = email;
+        this.authenticatedAt = authenticatedAt;
     }
 
     public ClientId clientId() {
         return clientId;
+    }
+
+    public String googleSub() {
+        return googleSub;
+    }
+
+    public String email() {
+        return email;
+    }
+
+    public Instant authenticatedAt() {
+        return authenticatedAt;
     }
 
     public byte[] publicKey() {

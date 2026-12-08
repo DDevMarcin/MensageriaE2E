@@ -1,8 +1,10 @@
 package securechat.client;
 
+import securechat.auth.client.OidcLogin;
 import securechat.auth.config.AuthConfig;
 import securechat.auth.config.ClientConfig;
 import securechat.common.AesGcm;
+import securechat.common.AuthMessages;
 import securechat.common.Bytes;
 import securechat.common.CertUtil;
 import securechat.common.ClientId;
@@ -45,17 +47,25 @@ import java.util.function.Consumer;
  */
 public final class Client implements AutoCloseable {
 
-    private final ClientId selfId;
+    /** Provedor de ID Token OIDC acionado após receber {@code 0x10 AUTH_CHALLENGE(nonce_srv)}. */
+    @FunctionalInterface
+    public interface IdTokenProvider {
+        String obtainIdToken(String expectedNonce) throws IOException;
+    }
+
+    private ClientId selfId;
     private final KeyPair keyPair;
     private final byte[] pkClient;
     private final X509Certificate certPinado;
     private final TransportFactory transport;
+    private final IdTokenProvider tokenProvider; // nulo apenas em modo legado TP3 sem fase OIDC
     private final PeerTable peerTable = new PeerTable();
     private final ReentrantLock writeLock = new ReentrantLock();
     private final ReentrantLock ctrlLock = new ReentrantLock();
     private final CountDownLatch initialSyncLatch = new CountDownLatch(1);
     private final AtomicBoolean running = new AtomicBoolean(false);
 
+    private AuthState authState;
     private Socket socket;
     private DataInputStream in;
     private DataOutputStream out;
@@ -71,15 +81,37 @@ public final class Client implements AutoCloseable {
     private volatile Consumer<String> rejectionListener = reason -> {};
 
     /**
-     * Cria uma instância de cliente com {@link ClientId}, par X25519 efêmero e {@link TransportFactory}.
+     * Cria uma instância de cliente completa (TP4: TLS 1.3 + OIDC) ou TP3 (quando {@code tokenProvider == null}).
      */
-    public Client(ClientId selfId, KeyPair keyPair, X509Certificate certPinado, TransportFactory transport)
-            throws ProtocolException {
+    public Client(
+            ClientId selfId,
+            KeyPair keyPair,
+            X509Certificate certPinado,
+            TransportFactory transport,
+            IdTokenProvider tokenProvider) throws ProtocolException {
         this.selfId = Objects.requireNonNull(selfId, "selfId não pode ser nulo");
         this.keyPair = Objects.requireNonNull(keyPair, "keyPair não pode ser nulo");
         this.pkClient = X25519Util.toRawPublicKey(keyPair.getPublic());
         this.certPinado = Objects.requireNonNull(certPinado, "certPinado não pode ser nulo");
         this.transport = Objects.requireNonNull(transport, "transport não pode ser nulo");
+        this.tokenProvider = tokenProvider;
+    }
+
+    /**
+     * Cria uma instância de cliente TP4 com {@link TransportFactory} e {@link IdTokenProvider};
+     * o {@code client_id} definitivo será recebido do servidor no {@code 0x12 AUTH_OK} (Decisão D3).
+     */
+    public Client(X509Certificate certPinado, TransportFactory transport, IdTokenProvider tokenProvider)
+            throws ProtocolException {
+        this(ClientId.random(), X25519Util.generateKeyPair(), certPinado, transport, tokenProvider);
+    }
+
+    /**
+     * Cria uma instância de cliente com {@link ClientId}, par X25519 efêmero e {@link TransportFactory}.
+     */
+    public Client(ClientId selfId, KeyPair keyPair, X509Certificate certPinado, TransportFactory transport)
+            throws ProtocolException {
+        this(selfId, keyPair, certPinado, transport, null);
     }
 
     /**
@@ -141,6 +173,10 @@ public final class Client implements AutoCloseable {
         return socket instanceof SSLSocket ssl ? ssl.getSession() : null;
     }
 
+    public AuthState authState() {
+        return authState;
+    }
+
     public void setMessageListener(BiConsumer<ClientId, String> listener) {
         this.messageListener = Objects.requireNonNull(listener);
     }
@@ -168,19 +204,63 @@ public final class Client implements AutoCloseable {
     public void connect(String host, int port, int handshakeTimeoutMs)
             throws ProtocolException, IOException {
         socket = transport.connect(host, port, handshakeTimeoutMs);
-        in = new DataInputStream(socket.getInputStream());
-        out = new DataOutputStream(socket.getOutputStream());
+        try {
+            in = new DataInputStream(socket.getInputStream());
+            out = new DataOutputStream(socket.getOutputStream());
 
-        ClientHandshake.Result hs = ClientHandshake.perform(
-                socket, in, out, selfId, keyPair, certPinado, handshakeTimeoutMs);
-        this.saltSrv = hs.saltSrv();
-        this.keyCtrl = hs.keyS2C();
-        this.ctrlSeqRecv = -1;
+            // Fase pré-autenticação OIDC (TP4): AUTH_CHALLENGE -> login -> AUTH_TOKEN -> AUTH_OK (client_id D3)
+            if (tokenProvider != null) {
+                performOidcAuth(handshakeTimeoutMs);
+            }
 
-        running.set(true);
-        readerThread = Thread.ofVirtual()
-                .name("client-reader-" + selfId.shortHex())
-                .start(this::readLoop);
+            ClientHandshake.Result hs = ClientHandshake.perform(
+                    socket, in, out, selfId, keyPair, certPinado, handshakeTimeoutMs);
+            this.saltSrv = hs.saltSrv();
+            this.keyCtrl = hs.keyS2C();
+            this.ctrlSeqRecv = -1;
+
+            running.set(true);
+            readerThread = Thread.ofVirtual()
+                    .name("client-reader-" + selfId.shortHex())
+                    .start(this::readLoop);
+        } catch (ProtocolException | IOException | RuntimeException e) {
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+            }
+            throw e;
+        }
+    }
+
+    private void performOidcAuth(int timeoutMs) throws ProtocolException, IOException {
+        socket.setSoTimeout(timeoutMs);
+        Framing.Frame chFrame = Framing.readFrame(in, Constants.MAX_PREAUTH_FRAME);
+        if (chFrame.type() != Constants.TYPE_AUTH_CHALLENGE) {
+            throw new ProtocolException("Esperado AUTH_CHALLENGE (0x10), recebido tipo " + chFrame.type());
+        }
+        AuthMessages.AuthChallenge challenge = AuthMessages.unpackAuthChallenge(chFrame.payload());
+        socket.setSoTimeout(0);
+
+        // Obtém o ID Token (só variável local; nunca persistido em disco ou campo — Decisão D8)
+        String idToken = tokenProvider.obtainIdToken(challenge.nonceBase64Url());
+        Framing.writeFrame(out, Constants.TYPE_AUTH_TOKEN,
+                AuthMessages.packAuthToken(new AuthMessages.AuthToken(idToken)));
+
+        socket.setSoTimeout(timeoutMs);
+        Framing.Frame respFrame = Framing.readFrame(in, Constants.MAX_PREAUTH_FRAME);
+        socket.setSoTimeout(0);
+
+        if (respFrame.type() == Constants.TYPE_AUTH_FAIL) {
+            AuthMessages.AuthFail fail = AuthMessages.unpackAuthFail(respFrame.payload());
+            throw new ProtocolException(String.format(
+                    "Autenticacao recusada pelo servidor (AUTH_FAIL codigo=0x%02x)", fail.code()));
+        }
+        if (respFrame.type() != Constants.TYPE_AUTH_OK) {
+            throw new ProtocolException("Esperado AUTH_OK (0x12), recebido tipo " + respFrame.type());
+        }
+        AuthMessages.AuthOk ok = AuthMessages.unpackAuthOk(respFrame.payload());
+        this.selfId = ok.clientId();
+        this.authState = new AuthState(ok.clientId(), ok.displayName());
     }
 
     public void connect(String host, int port) throws ProtocolException, IOException {
@@ -431,6 +511,7 @@ public final class Client implements AutoCloseable {
             int port;
             Path certPath;
             TransportFactory transport;
+            OidcLogin oidcLogin = null;
 
             if (args.length >= 2 && "--config".equals(args[0])) {
                 ClientConfig cfg = AuthConfig.loadClientConfig(Path.of(args[1]));
@@ -445,6 +526,8 @@ public final class Client implements AutoCloseable {
                         char[] tsPass = cfg.tlsTruststore() == null ? null
                                 : (tsPassEnv != null && !tsPassEnv.isEmpty() ? tsPassEnv : "changeit").toCharArray();
                         transport = TransportFactory.tls(TlsContexts.createClientContext(cfg.tlsTruststore(), tsPass));
+                        oidcLogin = OidcLogin.forGoogle(
+                                cfg.googleClientId(), cfg.googleClientSecret(), cfg.oidcLoginTimeoutSeconds());
                     }
                 } finally {
                     cfg.wipeSecrets();
@@ -457,9 +540,14 @@ public final class Client implements AutoCloseable {
             }
 
             X509Certificate pinned = CertUtil.loadPinnedCertificate(certPath);
-            try (Client client = new Client(pinned, transport)) {
+            IdTokenProvider provider = oidcLogin == null ? null : oidcLogin::authenticate;
+            try (Client client = new Client(pinned, transport, provider)) {
                 Cli cli = new Cli(client);
                 cli.startInteractive(host, port);
+            } finally {
+                if (oidcLogin != null) {
+                    oidcLogin.wipeSecret();
+                }
             }
         } catch (ProtocolException | IOException | IllegalArgumentException e) {
             SecureLog.error("Falha ao iniciar cliente", e.getMessage());
